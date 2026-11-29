@@ -97,7 +97,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
       exit={{ opacity: 0 }}
     >
       <header className="pp-player-header">
-        <button type="button" className="pp-icon-btn" onClick={onClose} aria-label="Back">
+        <button type="button" data-tv-focus="true" data-tv-autofocus="true" className="pp-icon-btn" onClick={onClose} aria-label="Back">
           <ArrowLeftIcon />
         </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
@@ -137,22 +137,22 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {onPrev && (
-            <button type="button" className="pp-btn-secondary pp-btn-sm" onClick={onPrev}>
+            <button type="button" data-tv-focus="true" className="pp-btn-secondary pp-btn-sm" onClick={onPrev}>
               Prev
             </button>
           )}
           {onNext && (
-            <button type="button" className="pp-btn-secondary pp-btn-sm" onClick={onNext}>
+            <button type="button" data-tv-focus="true" className="pp-btn-secondary pp-btn-sm" onClick={onNext}>
               Next
             </button>
           )}
-          <button type="button" className="pp-icon-btn" onClick={toggleMute} aria-label="Mute">
+          <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={toggleMute} aria-label="Mute">
             <VolumeIcon muted={muted} />
           </button>
-          <button type="button" className="pp-icon-btn" onClick={toggleFullscreen} aria-label="Fullscreen">
+          <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={toggleFullscreen} aria-label="Fullscreen">
             <FullscreenIcon />
           </button>
-          <button type="button" className="pp-icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={onClose} aria-label="Close">
             <CloseIcon />
           </button>
         </div>

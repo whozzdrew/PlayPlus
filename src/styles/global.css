@@ -1212,3 +1212,39 @@ img {
     grid-template-columns: 1fr;
   }
 }
+
+/* Megacable Xview GUIA TV Timeline Rows */
+.epg-xview-row {
+  display: grid;
+  grid-template-columns: 196px 2fr 1.6fr 1fr;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 2px solid transparent;
+  text-align: left;
+  align-items: stretch;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.epg-xview-row:hover,
+.epg-xview-row:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: #ffffff;
+  transform: scale(1.01);
+}
+
+.epg-xview-cell {
+  background: rgba(20, 23, 30, 0.85);
+  border-radius: 6px;
+  padding: 10px 12px;
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.epg-xview-cell.is-now {
+  background: rgba(34, 39, 50, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+}

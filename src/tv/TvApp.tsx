@@ -16,16 +16,9 @@ import {
   StarIcon,
   TvIcon,
 } from '@/components/Icons';
+import { GuiaTvView } from '@/components/GuiaTvView';
 import { VideoPlayerModal } from '@/components/VideoPlayerModal';
-import { LiveTvPlayerModal } from '@/components/LiveTvPlayerModal';
 import { api } from '@/lib/api';
-import {
-  detectIpCountry,
-  fetchLiveChannels,
-  LIVE_CATEGORIES,
-  LIVE_COUNTRIES,
-  type LiveChannel,
-} from '@/lib/liveTv';
 import { backdropUrl, formatRuntime, posterUrl } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { entryToSummary, useLibrary } from '@/state/useLibrary';
@@ -61,25 +54,8 @@ export function TvApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [libraryTab, setLibraryTab] = useState<'watchlist' | 'favorites' | 'history'>('watchlist');
-  const [liveCountry, setLiveCountry] = useState<string>('US');
-  const [liveCategory, setLiveCategory] = useState<string>('All');
-  const [liveSearch, setLiveSearch] = useState<string>('');
-  const [liveSearchOpen, setLiveSearchOpen] = useState<boolean>(false);
-  const [liveDetectedName, setLiveDetectedName] = useState<string | null>(null);
-  const [activeLiveChannel, setActiveLiveChannel] = useState<LiveChannel | null>(null);
-
-  useEffect(() => {
-    detectIpCountry().then((geo) => {
-      if (LIVE_COUNTRIES.some((c) => c.code === geo.code)) setLiveCountry(geo.code);
-      setLiveDetectedName(geo.name);
-    });
-  }, []);
 
   const handleBack = useCallback(() => {
-    if (activeLiveChannel) {
-      setActiveLiveChannel(null);
-      return;
-    }
     if (playerTarget) {
       setPlayerTarget(null);
       return;
@@ -88,12 +64,12 @@ export function TvApp() {
       setSelectedTitle(null);
       return;
     }
-    if (tab !== 'home') {
+    if (tab !== 'home' && tab !== 'live') {
       setTab('home');
     }
-  }, [activeLiveChannel, playerTarget, selectedTitle, tab]);
+  }, [playerTarget, selectedTitle, tab]);
 
-  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}-${Boolean(activeLiveChannel)}`;
+  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}`;
   useDpadNavigation(handleBack, routeKey);
 
   // Data queries (auto-sync with Filmpire every 10 minutes)
@@ -102,12 +78,6 @@ export function TvApp() {
     queryFn: api.home,
     staleTime: 5 * 60 * 1000,
     refetchInterval: 10 * 60 * 1000,
-  });
-  const liveQuery = useQuery({
-    queryKey: ['tv-live', liveCountry],
-    enabled: tab === 'live',
-    queryFn: () => fetchLiveChannels(liveCountry),
-    staleTime: 10 * 60 * 1000,
   });
   const moviesQuery = useInfiniteQuery({
     queryKey: ['tv-browse', 'movie'],
@@ -499,186 +469,7 @@ export function TvApp() {
             )}
           </div>
         ) : tab === 'live' ? (
-          /* TV Live Guide (Megacable-style EPG + TV-friendly channel search) */
-          <div style={{ padding: '32px 48px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-              <div>
-                <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800 }}>
-                  {lang === 'es' ? 'Guía TV en Vivo' : 'Live TV Guide'}
-                </h1>
-                {liveDetectedName && (
-                  <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                    {lang === 'es' ? 'Región IP:' : 'IP Region:'} <strong>{liveDetectedName}</strong>
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button
-                  type="button"
-                  data-tv-focus="true"
-                  className={`tv-btn ${liveSearchOpen ? 'is-primary' : ''}`}
-                  style={{ height: 42, padding: '0 18px', fontSize: 14 }}
-                  onClick={() => setLiveSearchOpen((o) => !o)}
-                >
-                  <SearchIcon />
-                  <span>{lang === 'es' ? 'Buscar canal' : 'Find Channel'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Region Pills */}
-            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 10, marginBottom: 16 }}>
-              {LIVE_COUNTRIES.slice(0, 12).map((c) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  data-tv-focus="true"
-                  className={`tv-btn ${liveCountry === c.code ? 'is-primary' : ''}`}
-                  style={{ height: 38, padding: '0 15px', fontSize: 13.5, flexShrink: 0 }}
-                  onClick={() => {
-                    setLiveCountry(c.code);
-                    setLiveCategory('All');
-                  }}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
-
-            {/* Optional TV-friendly Channel Search Keyboard */}
-            {liveSearchOpen && (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '320px 1fr',
-                  gap: 24,
-                  padding: 18,
-                  marginBottom: 18,
-                  borderRadius: 12,
-                  background: '#0b0c10',
-                  border: '1px solid var(--border-medium)',
-                }}
-              >
-                <div>
-                  <div className="tv-kbd-top">
-                    <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setLiveSearch((q) => q + ' ')}>
-                      ␣
-                    </button>
-                    <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setLiveSearch((q) => q.slice(0, -1))}>
-                      ⌫
-                    </button>
-                  </div>
-                  <div className="tv-kbd-grid">
-                    {KBD_KEYS.map((k) => (
-                      <button
-                        key={`live-k-${k}`}
-                        type="button"
-                        data-tv-focus="true"
-                        className="tv-key"
-                        style={{ height: 38, fontSize: 14 }}
-                        onClick={() => setLiveSearch((q) => q + k)}
-                      >
-                        {k}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                    {lang === 'es' ? 'Escribe nombre o número de canal:' : 'Type channel name or number:'}
-                  </div>
-                  <div style={{ fontSize: 28, fontWeight: 800, minHeight: 38 }}>
-                    {liveSearch || <span style={{ color: 'var(--text-muted)', fontSize: 18 }}>ej. sports, 501, fox…</span>}
-                  </div>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    <button type="button" data-tv-focus="true" className="tv-btn" style={{ height: 38, fontSize: 13 }} onClick={() => setLiveSearch('')}>
-                      {lang === 'es' ? 'Limpiar' : 'Clear'}
-                    </button>
-                    <button type="button" data-tv-focus="true" className="tv-btn" style={{ height: 38, fontSize: 13 }} onClick={() => setLiveSearchOpen(false)}>
-                      {lang === 'es' ? 'Cerrar teclado' : 'Close keyboard'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Megacable-style Split EPG: Categories Left + Numbered Channels Right */}
-            <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 20, alignItems: 'start' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {LIVE_CATEGORIES.map((cat) => {
-                  const all = liveQuery.data?.channels ?? [];
-                  const count = cat.id === 'All' ? all.length : all.filter((c) => c.category === cat.id).length;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      data-tv-focus="true"
-                      className={`tv-btn ${liveCategory === cat.id ? 'is-primary' : ''}`}
-                      style={{ justifyContent: 'space-between', height: 44, padding: '0 16px', fontSize: 14 }}
-                      onClick={() => setLiveCategory(cat.id)}
-                    >
-                      <span>{cat[lang]}</span>
-                      <span style={{ opacity: 0.7, fontSize: 12 }}>{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {(liveQuery.data?.channels ?? [])
-                  .filter((c) => {
-                    if (liveCategory !== 'All' && c.category !== liveCategory) return false;
-                    const q = liveSearch.trim().toLowerCase();
-                    if (q && !c.name.toLowerCase().includes(q) && !String(c.number).includes(q)) return false;
-                    return true;
-                  })
-                  .slice(0, 80)
-                  .map((ch, idx) => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      data-tv-focus="true"
-                      data-tv-autofocus={idx === 0 ? 'true' : undefined}
-                      className="tv-ep-row"
-                      style={{ padding: '12px 18px', gap: 16 }}
-                      onClick={() => setActiveLiveChannel(ch)}
-                    >
-                      <span style={{ width: 52, fontSize: 16, fontWeight: 800, color: 'var(--text-silver)', fontVariantNumeric: 'tabular-nums' }}>
-                        {ch.number}
-                      </span>
-                      <div
-                        style={{
-                          width: 48,
-                          height: 36,
-                          borderRadius: 7,
-                          background: '#08090c',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                          padding: 4,
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {ch.logo ? (
-                          <img src={ch.logo} alt={ch.name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-                        ) : (
-                          <PlayIcon style={{ width: 13, height: 13 }} />
-                        )}
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 15.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {ch.name}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{ch.category}</div>
-                      </div>
-                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#5ac489', letterSpacing: '0.06em' }}>● LIVE</span>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          </div>
+          <GuiaTvView onExit={() => setTab('home')} />
         ) : tab === 'search' ? (
           /* TV On-Screen Keyboard Search (Netflix TV style) */
           <div className="tv-search-layout">
@@ -827,24 +618,6 @@ export function TvApp() {
           stillPath={playerTarget.stillPath}
           startFullscreen
           onClose={() => setPlayerTarget(null)}
-        />
-      )}
-
-      {/* Fullscreen Live TV Player */}
-      {activeLiveChannel && (
-        <LiveTvPlayerModal
-          channel={activeLiveChannel}
-          onClose={() => setActiveLiveChannel(null)}
-          onPrev={() => {
-            const list = liveQuery.data?.channels ?? [];
-            const idx = list.findIndex((c) => c.id === activeLiveChannel.id);
-            if (idx > 0) setActiveLiveChannel(list[idx - 1]);
-          }}
-          onNext={() => {
-            const list = liveQuery.data?.channels ?? [];
-            const idx = list.findIndex((c) => c.id === activeLiveChannel.id);
-            if (idx >= 0 && idx + 1 < list.length) setActiveLiveChannel(list[idx + 1]);
-          }}
         />
       )}
     </div>

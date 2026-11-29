@@ -32,7 +32,6 @@ function findNextElement(current: HTMLElement, dir: 'up' | 'down' | 'left' | 'ri
     if (dir === 'down' && dy <= 4) continue;
     if (dir === 'up' && dy >= -4) continue;
 
-    // Weight cross-axis distance heavily so D-pad stays on the intended row/column
     const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
     const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
     const score = primary + secondary * 2.4;
@@ -46,12 +45,34 @@ function findNextElement(current: HTMLElement, dir: 'up' | 'down' | 'left' | 'ri
   return best;
 }
 
+function moveFocus(dir: 'up' | 'down' | 'left' | 'right') {
+  const current = document.activeElement as HTMLElement | null;
+  if (!current || !current.matches(FOCUS_SELECTOR)) {
+    const first = document.querySelector<HTMLElement>(FOCUS_SELECTOR);
+    first?.focus({ preventScroll: true });
+    return;
+  }
+  const next = findNextElement(current, dir);
+  if (next) {
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }
+}
+
+function activateFocused() {
+  const current = document.activeElement as HTMLElement | null;
+  if (current && current.matches(FOCUS_SELECTOR) && current.tagName !== 'INPUT') {
+    current.click();
+  }
+}
+
 /**
- * Spatial D-pad / TV remote navigation hook.
- * Supports Arrow keys, Fire TV / Android TV remote keycodes, Enter/Select, and Back.
+ * Spatial D-pad / TV remote + Gamepad navigation hook.
+ * Supports:
+ *  - Fire TV / Android TV / Smart TV remotes (Arrow keys + keyCodes 19-23, 4, 10009)
+ *  - Bluetooth / USB Gamepads (Xbox, PlayStation, generic) via Gamepad API
  */
 export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
-  // Auto-focus first focusable element when route/modal changes
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const active = document.activeElement as HTMLElement | null;
@@ -85,17 +106,7 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
 
       if (dir) {
         e.preventDefault();
-        const current = document.activeElement as HTMLElement | null;
-        if (!current || !current.matches(FOCUS_SELECTOR)) {
-          const first = document.querySelector<HTMLElement>(FOCUS_SELECTOR);
-          first?.focus({ preventScroll: true });
-          return;
-        }
-        const next = findNextElement(current, dir);
-        if (next) {
-          next.focus({ preventScroll: true });
-          next.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-        }
+        moveFocus(dir);
         return;
       }
 
@@ -120,5 +131,56 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onBack]);
+
+  // Gamepad API polling (Xbox / PlayStation / Bluetooth controllers)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    let rafId = 0;
+    let lastRepeat = 0;
+    const prevButtons: Record<number, boolean> = {};
+
+    const poll = (now: number) => {
+      const pads = navigator.getGamepads();
+      const pad = pads.find((p) => p && p.connected);
+      if (pad) {
+        const b = pad.buttons;
+        const axX = pad.axes[0] ?? 0;
+        const axY = pad.axes[1] ?? 0;
+
+        const pressed = (idx: number) => Boolean(b[idx]?.pressed);
+        const justPressed = (idx: number) => {
+          const isDown = pressed(idx);
+          const wasDown = Boolean(prevButtons[idx]);
+          prevButtons[idx] = isDown;
+          return isDown && !wasDown;
+        };
+
+        // A / Cross (0) -> Select
+        if (justPressed(0)) activateFocused();
+        // B / Circle (1) -> Back
+        if (justPressed(1) && onBack) onBack();
+
+        // D-pad (12=Up, 13=Down, 14=Left, 15=Right) + Left Stick
+        let dir: 'up' | 'down' | 'left' | 'right' | null = null;
+        if (justPressed(12)) dir = 'up';
+        else if (justPressed(13)) dir = 'down';
+        else if (justPressed(14)) dir = 'left';
+        else if (justPressed(15)) dir = 'right';
+        else if (now - lastRepeat > 210) {
+          if (pressed(12) || axY < -0.55) dir = 'up';
+          else if (pressed(13) || axY > 0.55) dir = 'down';
+          else if (pressed(14) || axX < -0.55) dir = 'left';
+          else if (pressed(15) || axX > 0.55) dir = 'right';
+          if (dir) lastRepeat = now;
+        }
+
+        if (dir) moveFocus(dir);
+      }
+      rafId = requestAnimationFrame(poll);
+    };
+
+    rafId = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(rafId);
   }, [onBack]);
 }

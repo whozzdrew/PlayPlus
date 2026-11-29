@@ -4,14 +4,11 @@
  * - Auto-detects viewer country via IP geolocation.
  * - Combines the country's public M3U8 playlist with dedicated Sports, Movies,
  *   and News streams, filtering out [Geo-blocked] and [Not 24/7] entries.
- * - Assigns Megacable-style channel numbers grouped by category:
- *     100s General / Entretenimiento
- *     200s Cine / Movies
- *     300s Noticias / News
- *     500s Deportes / Sports
- *     600s Infantil / Kids
- *     700s Música / Music
+ * - Probes stream availability so active/working channels automatically float
+ *   to the top and dead/inactive channels sink to the bottom.
  */
+
+export type ChannelStatus = 'checking' | 'active' | 'inactive';
 
 export interface LiveChannel {
   id: string;
@@ -20,6 +17,7 @@ export interface LiveChannel {
   logo: string | null;
   category: 'Sports' | 'Movies' | 'News' | 'Entertainment' | 'Kids' | 'Music' | 'General';
   url: string;
+  status: ChannelStatus;
 }
 
 export interface LiveCountry {
@@ -108,9 +106,9 @@ function normalizeCategory(raw: string): LiveChannel['category'] {
   return 'General';
 }
 
-function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omit<LiveChannel, 'number'>[] {
+function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omit<LiveChannel, 'number' | 'status'>[] {
   const lines = m3u.split(/\r?\n/);
-  const out: Omit<LiveChannel, 'number'>[] = [];
+  const out: Omit<LiveChannel, 'number' | 'status'>[] = [];
   let meta: { id: string; name: string; logo: string | null; category: LiveChannel['category'] } | null = null;
 
   for (const rawLine of lines) {
@@ -118,7 +116,6 @@ function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omi
     if (!line) continue;
 
     if (line.startsWith('#EXTINF:')) {
-      // Skip known geo-blocked or offline/non-24/7 entries
       if (/\[geo-blocked\]|\[not 24\/7\]/i.test(line)) {
         meta = null;
         continue;
@@ -174,7 +171,6 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
       ? 'https://iptv-org.github.io/iptv/languages/eng.m3u'
       : `https://iptv-org.github.io/iptv/countries/${encodeURIComponent(code)}.m3u`;
 
-  // Fetch country playlist + dedicated Sports & Movies playlists in parallel
   const [countryRes, sportsRes, moviesRes] = await Promise.allSettled([
     fetch(countryUrl, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : '')),
     fetch('https://iptv-org.github.io/iptv/categories/sports.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
@@ -189,10 +185,9 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
   const rawSports = sportsRes.status === 'fulfilled' ? parseRawM3u(sportsRes.value, 'Sports') : [];
   const rawMovies = moviesRes.status === 'fulfilled' ? parseRawM3u(moviesRes.value, 'Movies') : [];
 
-  // Deduplicate by URL and channel name, prioritizing country channels first, then Sports & Movies
   const seenUrls = new Set<string>();
   const seenNames = new Set<string>();
-  const merged: Omit<LiveChannel, 'number'>[] = [];
+  const merged: Omit<LiveChannel, 'number' | 'status'>[] = [];
 
   for (const ch of [...rawCountry, ...rawSports.slice(0, 80), ...rawMovies.slice(0, 60)]) {
     const normName = ch.name.toLowerCase();
@@ -202,13 +197,33 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
     merged.push(ch);
   }
 
-  // Assign Megacable-style channel numbers grouped by category
   const counters: Record<LiveChannel['category'], number> = { ...CATEGORY_BASE_NUM };
-  const numbered: LiveChannel[] = merged.map((ch) => {
-    const num = counters[ch.category]++;
-    return { ...ch, number: num };
-  });
+  const numbered: LiveChannel[] = merged.map((ch) => ({
+    ...ch,
+    number: counters[ch.category]++,
+    status: 'checking',
+  }));
 
   numbered.sort((a, b) => a.number - b.number);
   return { channels: numbered };
+}
+
+/** Checks whether an HLS stream URL is reachable and returns an M3U playlist. */
+export async function checkStreamAlive(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+    if (!res.ok) return false;
+    const text = await res.text();
+    return text.includes('#EXTM3U');
+  } catch {
+    return false;
+  }
+}
+
+export function sortChannelsByStatus(channels: LiveChannel[]): LiveChannel[] {
+  const rank: Record<ChannelStatus, number> = { active: 0, checking: 1, inactive: 2 };
+  return [...channels].sort((a, b) => {
+    const dr = rank[a.status] - rank[b.status];
+    return dr !== 0 ? dr : a.number - b.number;
+  });
 }

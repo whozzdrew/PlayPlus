@@ -167,6 +167,8 @@ export function VideoPlayerModal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         if (isFullscreen && !startFullscreen) setIsFullscreen(false);
         else onClose();
         return;
@@ -290,7 +292,7 @@ export function VideoPlayerModal({
     >
       {/* Top Bar */}
       <header className="pp-player-header">
-        <button type="button" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
+        <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
           <ArrowLeftIcon />
         </button>
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -305,6 +307,7 @@ export function VideoPlayerModal({
         </div>
         <button
           type="button"
+          data-tv-focus="true"
           className="pp-icon-btn"
           onClick={toggleFullscreen}
           aria-label="Fullscreen"
@@ -312,7 +315,7 @@ export function VideoPlayerModal({
         >
           <FullscreenIcon />
         </button>
-        <button type="button" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
+        <button type="button" data-tv-focus="true" data-tv-autofocus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
           <CloseIcon />
         </button>
       </header>
@@ -436,6 +439,7 @@ export function VideoPlayerModal({
             <button
               key={s.id}
               type="button"
+              data-tv-focus="true"
               className={`pp-server-pill ${idx === activeSourceIndex ? 'is-active' : ''}`}
               onClick={() => {
                 setActiveSourceIndex(idx);
