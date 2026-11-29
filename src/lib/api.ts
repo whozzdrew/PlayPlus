@@ -132,6 +132,7 @@ export const api = {
     p.set('preferred_subtitles', prefs.preferredSubtitles);
     p.set('preferred_quality', prefs.preferredQuality);
     p.set('preferred_provider', prefs.preferredProvider);
+    if (prefs.lastProvider) p.set('last_provider', prefs.lastProvider);
     const qs = p.toString();
     return withNativeFallback<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`, () =>
       directFilmpire.playback(type, id, opts),
@@ -155,6 +156,15 @@ export const api = {
     }
     const res = await fetch(`${BASE}/providers/${encodeURIComponent(id)}/toggle`, { method: 'POST', headers });
     if (!res.ok) throw new ApiError(res.status, 'forbidden', 'Cannot toggle unverified provider');
+    return (await res.json()) as { provider: ProviderDescriptor };
+  },
+  setProviderPriority: async (id: string, delta: number) => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (ANON_KEY && BASE.includes('/functions/v1/')) {
+      headers.apikey = ANON_KEY;
+      headers.Authorization = `Bearer ${ANON_KEY}`;
+    }
+    const res = await fetch(`${BASE}/providers/${encodeURIComponent(id)}/priority?delta=${delta}`, { method: 'POST', headers });
     return (await res.json()) as { provider: ProviderDescriptor };
   },
   adminStatus: () =>

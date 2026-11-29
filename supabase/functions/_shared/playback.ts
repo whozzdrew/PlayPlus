@@ -382,12 +382,21 @@ export function rankSourcesByPreferences(
 } {
   const prefs = { ...DEFAULT_PLAYBACK_PREFERENCES, ...rawPrefs };
   const score = (s: PlaybackSource): number => {
+    if (s.availabilityStatus === 'unavailable') return -1000;
     let pts = 0;
     if (s.kind === 'hls' || s.kind === 'mp4') pts += 50;
     if (s.audioLanguage === prefs.preferredAudio) pts += 1000;
     else if (s.audioLanguage === prefs.secondaryAudio) pts += 500;
     else if (s.audioLanguage === prefs.thirdAudio) pts += 250;
     if (prefs.preferredProvider !== 'auto' && s.providerId === prefs.preferredProvider) pts += 300;
+    else if (prefs.lastProvider && s.providerId === prefs.lastProvider) pts += 80;
+    const reg = PROVIDER_REGISTRY.find((p) => p.id === s.providerId);
+    if (reg) {
+      pts += Math.min(reg.priority, 200);
+      if (typeof reg.lastLatencyMs === 'number' && reg.lastLatencyMs > 0) {
+        pts -= Math.min(Math.floor(reg.lastLatencyMs / 100), 40);
+      }
+    }
     if (s.availableQualities?.includes('2160p')) pts += 25;
     else if (s.availableQualities?.includes('1080p')) pts += 15;
     return pts;
@@ -452,6 +461,7 @@ export async function testProviderConnectivity(providerId: string): Promise<{
     const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
     const latencyMs = Date.now() - start;
     desc.lastHealthCheck = new Date().toISOString();
+    desc.lastLatencyMs = latencyMs;
     if (!res.ok) desc.failedRequests += 1;
     return {
       ok: res.ok,

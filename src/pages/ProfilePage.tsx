@@ -356,7 +356,29 @@ export function ProfilePage() {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="pp-btn-secondary pp-btn-sm"
+                    onClick={async () => {
+                      await api.setProviderPriority(prov.id, 10);
+                      queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+                    }}
+                    title="Subir prioridad"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-btn-secondary pp-btn-sm"
+                    onClick={async () => {
+                      await api.setProviderPriority(prov.id, -10);
+                      queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+                    }}
+                    title="Bajar prioridad"
+                  >
+                    ↓
+                  </button>
                   <button
                     type="button"
                     className="pp-btn-secondary pp-btn-sm"

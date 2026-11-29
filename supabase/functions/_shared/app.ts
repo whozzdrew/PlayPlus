@@ -273,6 +273,16 @@ export function createApp() {
     return c.json({ provider: desc });
   });
 
+  api.post('/providers/:id/priority', async (c) => {
+    const providerId = c.req.param('id');
+    const delta = Number(c.req.query('delta') ?? 10);
+    const desc = PROVIDER_REGISTRY.find((p) => p.id === providerId);
+    if (!desc) throw new NotFoundError('Provider not found');
+    desc.priority = Math.max(0, Math.min(200, desc.priority + (Number.isFinite(delta) ? delta : 0)));
+    cache.clear();
+    return c.json({ provider: desc });
+  });
+
   api.get('/title/:type/:id', async (c) => {
     const type = parseType(c.req.param('type'));
     const id = parseId(c.req.param('id'));

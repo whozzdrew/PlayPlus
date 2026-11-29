@@ -164,6 +164,7 @@ export interface ProviderDescriptor {
   authorizationStatus: 'verified' | 'unverified' | 'disabled';
   priority: number;
   lastHealthCheck: string | null;
+  lastLatencyMs?: number | null;
   failedRequests: number;
   capabilities: ProviderCapabilities;
 }
@@ -175,6 +176,7 @@ export interface UserPlaybackPreferences {
   preferredSubtitles: string;
   preferredQuality: string;
   preferredProvider: string;
+  lastProvider?: string;
 }
 
 export interface PlaybackSource {

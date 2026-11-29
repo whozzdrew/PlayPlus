@@ -30,6 +30,7 @@ interface VideoPlayerModalProps {
   stillPath?: string | null;
   startAtSeconds?: number;
   startFullscreen?: boolean;
+  onNextEpisode?: () => void;
   onClose: () => void;
 }
 
@@ -46,6 +47,7 @@ export function VideoPlayerModal({
   stillPath = null,
   startAtSeconds = 0,
   startFullscreen = false,
+  onNextEpisode,
   onClose,
 }: VideoPlayerModalProps) {
   const { copy, lang } = useAuth();
@@ -63,6 +65,7 @@ export function VideoPlayerModal({
   const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
   const [hudVisible, setHudVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [switchingProvider, setSwitchingProvider] = useState(false);
   const [prefs, setPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
   const [failoverNotice, setFailoverNotice] = useState<string | null>(null);
   const hudTimerRef = useRef<number | null>(null);
@@ -442,6 +445,80 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
+        {sources.length > 0 && (
+          <>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="pp-btn-secondary pp-btn-sm"
+              style={{ height: 32, fontSize: 12 }}
+              onClick={() => {
+                const audioOrder: AudioLanguageCode[] = ['es-419', 'es-ES', 'en'];
+                const available = audioOrder.filter((code) => sources.some((s) => s.audioLanguage === code));
+                if (available.length <= 1) {
+                  setSettingsOpen(true);
+                  return;
+                }
+                const curIdx = available.indexOf(activeSource?.audioLanguage ?? 'es-419');
+                const nextLang = available[(curIdx + 1) % available.length];
+                const matchIdx = sources.findIndex((s) => s.audioLanguage === nextLang);
+                if (matchIdx >= 0) {
+                  setSwitchingProvider(true);
+                  setUserSourceIndex(matchIdx);
+                  updatePrefs({ preferredAudio: nextLang, lastProvider: sources[matchIdx].providerId });
+                  window.setTimeout(() => setSwitchingProvider(false), 600);
+                }
+              }}
+              title={lang === 'es' ? 'Cambiar idioma de audio' : 'Switch audio language'}
+            >
+              <span>
+                Audio:{' '}
+                {activeSource?.audioLanguage === 'es-419' || activeSource?.audioLanguage === 'es-ES'
+                  ? 'Español'
+                  : 'Inglés'}
+              </span>
+            </button>
+            {sources.length > 1 && (
+              <button
+                type="button"
+                data-tv-focus="true"
+                className="pp-btn-secondary pp-btn-sm"
+                style={{ height: 32, fontSize: 12 }}
+                onClick={() => {
+                  const nextIdx = (activeSourceIndex + 1) % sources.length;
+                  const nextSrc = sources[nextIdx];
+                  setSwitchingProvider(true);
+                  setUserSourceIndex(nextIdx);
+                  if (nextSrc.audioLanguage && nextSrc.audioLanguage !== prefs.preferredAudio) {
+                    setFailoverNotice(
+                      lang === 'es'
+                        ? `${nextSrc.provider} no ofrece ${prefs.preferredAudio === 'es-419' ? 'Español latino' : prefs.preferredAudio}; reproduciendo en ${nextSrc.audioLabel ?? nextSrc.audioLanguage}`
+                        : `${nextSrc.provider} does not offer ${prefs.preferredAudio}; playing ${nextSrc.audioLabel ?? nextSrc.audioLanguage}`,
+                    );
+                  } else {
+                    setFailoverNotice(null);
+                  }
+                  updatePrefs({ lastProvider: nextSrc.providerId });
+                  window.setTimeout(() => setSwitchingProvider(false), 600);
+                }}
+                title={lang === 'es' ? 'Cambiar proveedor' : 'Switch provider'}
+              >
+                <span>{switchingProvider ? 'Cambiando…' : `Proveedor: ${activeSource?.provider.split(' ')[0] ?? ''}`}</span>
+              </button>
+            )}
+          </>
+        )}
+        {onNextEpisode && (
+          <button
+            type="button"
+            data-tv-focus="true"
+            className="pp-btn-secondary pp-btn-sm"
+            style={{ height: 32, fontSize: 12 }}
+            onClick={onNextEpisode}
+          >
+            <span>{lang === 'es' ? 'Siguiente ep.' : 'Next ep.'}</span>
+          </button>
+        )}
         <button
           type="button"
           data-tv-focus="true"
