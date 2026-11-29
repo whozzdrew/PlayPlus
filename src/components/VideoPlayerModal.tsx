@@ -400,18 +400,6 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
-        {activeSource?.kind === 'embed' && !loading && !isRetrying && !hasPermanentError && (
-          <button
-            type="button"
-            data-tv-focus="true"
-            data-tv-autofocus="true"
-            className="pp-btn-primary pp-btn-sm"
-            onClick={focusEmbed}
-          >
-            <PlayIcon />
-            <span>{lang === 'es' ? 'Usar reproductor' : 'Use player'}</span>
-          </button>
-        )}
         <button
           type="button"
           data-tv-focus="true"
@@ -432,13 +420,6 @@ export function VideoPlayerModal({
           <CloseIcon />
         </button>
       </header>
-      {embedFocused && (
-        <div className="pp-tv-hint">
-          {lang === 'es'
-            ? 'Controlando el reproductor · Presiona Atrás para volver a los controles de Play+'
-            : 'Controlling the player · Press Back to return to Play+ controls'}
-        </div>
-      )}
 
       {/* 16:9 Netflix-style Video Stage (expands to full height when fullscreen is toggled) */}
       <div className="pp-player-stage">
@@ -484,6 +465,16 @@ export function VideoPlayerModal({
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
               referrerPolicy="no-referrer"
               allowFullScreen
+              onLoad={() => {
+                if (startFullscreen) {
+                  focusEmbed();
+                  setHudVisible(false);
+                  window.setTimeout(() => {
+                    const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
+                    bridge?.tapCenter?.();
+                  }, 900);
+                }
+              }}
               onError={handleSourceFailure}
             />
           ) : (

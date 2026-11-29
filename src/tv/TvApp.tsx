@@ -167,7 +167,7 @@ export function TvApp() {
         data-tv-focus="true"
         data-tv-key={`${rowKey}-${m.type}-${m.id}`}
         className={`tv-card ${wide ? 'is-wide' : ''}`}
-        onClick={() => openTitle(m)}
+        onClick={() => (m.type === 'movie' ? launchPlay(m) : openTitle(m))}
       >
         {src && <img src={src} alt={m.title} loading="lazy" />}
         <div className="tv-card-caption">{m.title}</div>
