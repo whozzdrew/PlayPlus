@@ -159,6 +159,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
 
   return (
     <div
+      data-tv-scope="true"
       style={{
         position: 'fixed',
         inset: 0,
@@ -218,6 +219,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
           <button
             type="button"
             data-tv-focus="true"
+            data-tv-key="guia-search-btn"
             className={`tv-btn ${searchOpen ? 'is-primary' : ''}`}
             style={{ height: 38, padding: '0 16px', fontSize: 13.5 }}
             onClick={() => setSearchOpen((o) => !o)}
@@ -255,6 +257,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
             key={cat.id}
             type="button"
             data-tv-focus="true"
+            data-tv-key={`cat-${cat.id}`}
             className={`tv-btn ${category === cat.id ? 'is-primary' : ''}`}
             style={{ height: 34, padding: '0 14px', fontSize: 13, flexShrink: 0 }}
             onClick={() => setCategory(cat.id)}
@@ -379,6 +382,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
                   key={ch.id}
                   type="button"
                   data-tv-focus="true"
+                  data-tv-key={`ch-${ch.id}`}
                   data-tv-autofocus={idx === 0 ? 'true' : undefined}
                   onClick={() => setActiveChannel(ch)}
                   className="epg-xview-row"
@@ -475,6 +479,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
       {/* Exit Confirmation Popup ("¿Seguro que quieres salir de la GUIA TV?") */}
       {confirmExitOpen && (
         <div
+          data-tv-scope="true"
           style={{
             position: 'fixed',
             inset: 0,

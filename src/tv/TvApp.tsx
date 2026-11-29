@@ -69,9 +69,6 @@ export function TvApp() {
     }
   }, [playerTarget, selectedTitle, tab]);
 
-  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}`;
-  useDpadNavigation(handleBack, routeKey);
-
   // Data queries (auto-sync with Filmpire every 10 minutes)
   const homeQuery = useQuery({
     queryKey: ['home'],
@@ -104,6 +101,9 @@ export function TvApp() {
     enabled: Boolean(selectedTitle),
     queryFn: () => api.detail(selectedTitle!.type, selectedTitle!.id, lang),
   });
+
+  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(detailQuery.data)}-${Boolean(playerTarget)}`;
+  useDpadNavigation(handleBack, routeKey);
 
   const detail = detailQuery.data;
   const firstRegularSeason = detail?.seasons.find((s) => s.seasonNumber > 0)?.seasonNumber;
@@ -156,7 +156,7 @@ export function TvApp() {
     });
   };
 
-  const renderCard = (m: MediaSummary, wide = false, progressPct?: number) => {
+  const renderCard = (m: MediaSummary, wide = false, progressPct?: number, rowKey = 'row') => {
     const src = wide
       ? backdropUrl(m.backdropPath, 'w780') ?? posterUrl(m.posterPath, 'w500')
       : posterUrl(m.posterPath, 'w500');
@@ -165,6 +165,7 @@ export function TvApp() {
         key={`${wide ? 'w' : 'p'}-${m.type}-${m.id}`}
         type="button"
         data-tv-focus="true"
+        data-tv-key={`${rowKey}-${m.type}-${m.id}`}
         className={`tv-card ${wide ? 'is-wide' : ''}`}
         onClick={() => openTitle(m)}
       >
@@ -204,6 +205,7 @@ export function TvApp() {
               key={item.id}
               type="button"
               data-tv-focus="true"
+              data-tv-key={`nav-${item.id}`}
               className={`tv-nav-btn ${tab === item.id && !selectedTitle ? 'is-active' : ''}`}
               onClick={() => {
                 setSelectedTitle(null);
@@ -222,7 +224,18 @@ export function TvApp() {
         {/* Title Detail View */}
         {selectedTitle ? (
           detailQuery.isLoading || !detail ? (
-            <div style={{ padding: 64, fontSize: 18, color: 'var(--text-secondary)' }}>Cargando…</div>
+            <div data-tv-scope="true" style={{ padding: 64, display: 'flex', flexDirection: 'column', gap: 18, alignItems: 'flex-start' }}>
+              <div style={{ fontSize: 18, color: 'var(--text-secondary)' }}>Cargando…</div>
+              <button
+                type="button"
+                data-tv-focus="true"
+                data-tv-autofocus="true"
+                className="tv-btn"
+                onClick={() => setSelectedTitle(null)}
+              >
+                Volver
+              </button>
+            </div>
           ) : (
             <div>
               <section className="tv-hero" style={{ height: '66vh' }}>
@@ -327,6 +340,7 @@ export function TvApp() {
                         key={ep.id}
                         type="button"
                         data-tv-focus="true"
+                        data-tv-key={`ep-${ep.id}`}
                         className="tv-ep-row"
                         onClick={() =>
                           setPlayerTarget({
@@ -361,7 +375,7 @@ export function TvApp() {
               {detail.similar.length > 0 && (
                 <section className="tv-row">
                   <h2 className="tv-row-title">{copy.media.moreLikeThis}</h2>
-                  <div className="tv-row-scroll">{detail.similar.map((m) => renderCard(m))}</div>
+                  <div className="tv-row-scroll">{detail.similar.map((m) => renderCard(m, false, undefined, 'similar'))}</div>
                 </section>
               )}
             </div>
@@ -392,6 +406,7 @@ export function TvApp() {
                     <button
                       type="button"
                       data-tv-focus="true"
+                      data-tv-key="hero-play"
                       data-tv-autofocus="true"
                       className="tv-btn is-primary"
                       onClick={() => launchPlay(currentHero)}
@@ -402,6 +417,7 @@ export function TvApp() {
                     <button
                       type="button"
                       data-tv-focus="true"
+                      data-tv-key="hero-info"
                       className="tv-btn"
                       onClick={() => openTitle(currentHero)}
                     >
@@ -418,7 +434,7 @@ export function TvApp() {
                 <div className="tv-row-scroll">
                   {continueWatching.map((p) => {
                     const pct = p.duration_seconds > 0 ? (p.position_seconds / p.duration_seconds) * 100 : 0;
-                    return renderCard(entryToSummary(p), true, pct);
+                    return renderCard(entryToSummary(p), true, pct, 'continue');
                   })}
                 </div>
               </section>
@@ -427,7 +443,7 @@ export function TvApp() {
             {(homeQuery.data?.rows ?? []).map((row) => (
               <section key={row.key} className="tv-row">
                 <h2 className="tv-row-title">{copy.rows[row.key] ?? row.key}</h2>
-                <div className="tv-row-scroll">{row.items.map((m) => renderCard(m))}</div>
+                <div className="tv-row-scroll">{row.items.map((m) => renderCard(m, false, undefined, row.key))}</div>
               </section>
             ))}
           </div>
@@ -445,6 +461,7 @@ export function TvApp() {
                     key={`${m.type}-${m.id}`}
                     type="button"
                     data-tv-focus="true"
+                    data-tv-key={`grid-${m.type}-${m.id}`}
                     data-tv-autofocus={idx === 0 ? 'true' : undefined}
                     className="tv-card"
                     onClick={() => openTitle(m)}

@@ -51,6 +51,8 @@ export function VideoPlayerModal({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [embedFocused, setEmbedFocused] = useState(false);
 
   const sources = playback?.sources ?? [];
   const [activeSourceIndex, setActiveSourceIndex] = useState(0);
@@ -164,11 +166,42 @@ export function VideoPlayerModal({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const focusEmbed = useCallback(() => {
+    const frame = iframeRef.current;
+    if (!frame) return;
+    frame.focus();
+    try {
+      frame.contentWindow?.focus();
+    } catch {
+      // cross-origin: focusing the element is enough
+    }
+    setEmbedFocused(true);
+  }, []);
+
+  const returnToControls = useCallback(() => {
+    setEmbedFocused(false);
+    const btn = containerRef.current?.querySelector<HTMLElement>('[data-tv-autofocus="true"], [data-tv-focus="true"]');
+    btn?.focus({ preventScroll: true });
+  }, []);
+
+  // When focus leaves the iframe by any means, drop the "controlling player" state
+  useEffect(() => {
+    const onFocusIn = () => {
+      if (document.activeElement?.tagName !== 'IFRAME') setEmbedFocused(false);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 4 || e.keyCode === 10009) {
         e.preventDefault();
         e.stopImmediatePropagation();
+        if (document.activeElement?.tagName === 'IFRAME' || embedFocused) {
+          returnToControls();
+          return;
+        }
         if (isFullscreen && !startFullscreen) setIsFullscreen(false);
         else onClose();
         return;
@@ -193,9 +226,9 @@ export function VideoPlayerModal({
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeSource?.kind, isFullscreen, onClose, startFullscreen, toggleFullscreen]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [activeSource?.kind, embedFocused, isFullscreen, onClose, returnToControls, startFullscreen, toggleFullscreen]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind === 'embed' || !videoRef.current) return;
@@ -285,6 +318,7 @@ export function VideoPlayerModal({
       role="dialog"
       aria-modal="true"
       aria-label={media.title}
+      data-tv-scope="true"
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 16 }}
@@ -305,6 +339,18 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
+        {activeSource?.kind === 'embed' && !loading && !isRetrying && !hasPermanentError && (
+          <button
+            type="button"
+            data-tv-focus="true"
+            data-tv-autofocus="true"
+            className="pp-btn-primary pp-btn-sm"
+            onClick={focusEmbed}
+          >
+            <PlayIcon />
+            <span>{lang === 'es' ? 'Usar reproductor' : 'Use player'}</span>
+          </button>
+        )}
         <button
           type="button"
           data-tv-focus="true"
@@ -315,10 +361,17 @@ export function VideoPlayerModal({
         >
           <FullscreenIcon />
         </button>
-        <button type="button" data-tv-focus="true" data-tv-autofocus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
+        <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
           <CloseIcon />
         </button>
       </header>
+      {embedFocused && (
+        <div className="pp-tv-hint">
+          {lang === 'es'
+            ? 'Controlando el reproductor · Presiona Atrás para volver a los controles de Play+'
+            : 'Controlling the player · Press Back to return to Play+ controls'}
+        </div>
+      )}
 
       {/* 16:9 Netflix-style Video Stage (expands to full height when fullscreen is toggled) */}
       <div className="pp-player-stage">
@@ -331,6 +384,8 @@ export function VideoPlayerModal({
             </div>
             <button
               type="button"
+              data-tv-focus="true"
+              data-tv-autofocus="true"
               className="pp-btn-primary"
               onClick={() => {
                 setRetryCount(0);
@@ -353,10 +408,13 @@ export function VideoPlayerModal({
         ) : activeSource ? (
           activeSource.kind === 'embed' ? (
             <iframe
+              ref={iframeRef}
               key={activeSource.url}
+              tabIndex={-1}
               src={activeSource.url}
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
               referrerPolicy="no-referrer"
               allowFullScreen

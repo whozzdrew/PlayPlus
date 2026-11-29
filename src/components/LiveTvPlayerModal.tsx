@@ -89,6 +89,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
     <motion.div
       ref={containerRef}
       className="pp-modal-backdrop is-fullscreen"
+      data-tv-scope="true"
       role="dialog"
       aria-modal="true"
       aria-label={channel.name}

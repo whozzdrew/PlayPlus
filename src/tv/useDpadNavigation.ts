@@ -1,95 +1,191 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 const FOCUS_SELECTOR = '[data-tv-focus="true"]:not([disabled])';
+const SCOPE_SELECTOR = '[data-tv-scope="true"]';
+
+type Dir = 'up' | 'down' | 'left' | 'right';
+
+/** Remembers the last focused element key per screen so Back restores the cursor position. */
+const lastFocusByRoute = new Map<string, string>();
+let lastKeyboardAt = 0;
+
+/**
+ * Only the most recently mounted hook instance handles input. Nested screens
+ * (e.g. GUIA TV inside the TV app) would otherwise move focus twice per key press.
+ */
+const instanceStack: number[] = [];
+let nextInstanceId = 1;
+const isTopInstance = (id: number) => instanceStack[instanceStack.length - 1] === id;
 
 function isVisible(el: HTMLElement): boolean {
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 && window.getComputedStyle(el).visibility !== 'hidden';
 }
 
-function findNextElement(current: HTMLElement, dir: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
-  const candidates = [...document.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter(
-    (el) => el !== current && isVisible(el),
-  );
+/** Topmost active focus scope (player modal, exit popup, etc.). Elements outside it are ignored. */
+function activeRoot(): ParentNode {
+  const scopes = document.querySelectorAll<HTMLElement>(SCOPE_SELECTOR);
+  return scopes.length ? scopes[scopes.length - 1] : document;
+}
+
+function focusables(root: ParentNode = activeRoot()): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter(isVisible);
+}
+
+function isInRoot(el: Element | null, root: ParentNode): el is HTMLElement {
+  if (!el || !(el instanceof HTMLElement) || !el.matches(FOCUS_SELECTOR)) return false;
+  return root === document || (root as HTMLElement).contains(el);
+}
+
+function focusEl(el: HTMLElement | null | undefined, scroll = true) {
+  if (!el) return false;
+  el.focus({ preventScroll: true });
+  if (scroll) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  return document.activeElement === el;
+}
+
+function preferredTarget(root: ParentNode, routeKey?: string): HTMLElement | null {
+  if (routeKey) {
+    const key = lastFocusByRoute.get(routeKey);
+    if (key) {
+      const remembered = root.querySelector<HTMLElement>(`[data-tv-key="${CSS.escape(key)}"]`);
+      if (remembered && isVisible(remembered)) return remembered;
+    }
+  }
+  const auto = [...root.querySelectorAll<HTMLElement>('[data-tv-autofocus="true"]')].find(isVisible);
+  if (auto) return auto;
+  // Prefer content over the navigation rail
+  const all = focusables(root);
+  return all.find((el) => !el.closest('.tv-rail')) ?? all[0] ?? null;
+}
+
+function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
+  const candidates = focusables().filter((el) => el !== current);
   if (!candidates.length) return null;
 
   const cur = current.getBoundingClientRect();
-  const cx = cur.left + cur.width / 2;
-  const cy = cur.top + cur.height / 2;
-
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
 
   for (const el of candidates) {
     const r = el.getBoundingClientRect();
+    let primary: number;
+    let overlap: number;
+    if (dir === 'right' || dir === 'left') {
+      primary = dir === 'right' ? r.left - cur.right : cur.left - r.right;
+      if (primary < -cur.width / 2) continue;
+      overlap = Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top);
+    } else {
+      primary = dir === 'down' ? r.top - cur.bottom : cur.top - r.bottom;
+      if (primary < -cur.height / 2) continue;
+      overlap = Math.min(cur.right, r.right) - Math.max(cur.left, r.left);
+    }
+    const cx = cur.left + cur.width / 2;
+    const cy = cur.top + cur.height / 2;
     const ex = r.left + r.width / 2;
     const ey = r.top + r.height / 2;
-    const dx = ex - cx;
-    const dy = ey - cy;
-
-    if (dir === 'right' && dx <= 4) continue;
-    if (dir === 'left' && dx >= -4) continue;
-    if (dir === 'down' && dy <= 4) continue;
-    if (dir === 'up' && dy >= -4) continue;
-
-    const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
-    const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
-    const score = primary + secondary * 2.4;
-
+    const cross = dir === 'left' || dir === 'right' ? Math.abs(ey - cy) : Math.abs(ex - cx);
+    // Strongly prefer elements aligned in the same row/column
+    const score = Math.max(0, primary) + (overlap > 0 ? cross * 0.3 : cross * 2.5 + 400);
     if (score < bestScore) {
       bestScore = score;
       best = el;
     }
   }
-
   return best;
 }
 
-function moveFocus(dir: 'up' | 'down' | 'left' | 'right') {
-  const current = document.activeElement as HTMLElement | null;
-  if (!current || !current.matches(FOCUS_SELECTOR)) {
-    const first = document.querySelector<HTMLElement>(FOCUS_SELECTOR);
-    first?.focus({ preventScroll: true });
+function moveFocus(dir: Dir, routeKey?: string) {
+  const root = activeRoot();
+  const current = document.activeElement;
+  if (!isInRoot(current, root)) {
+    focusEl(preferredTarget(root, routeKey));
     return;
   }
-  const next = findNextElement(current, dir);
-  if (next) {
-    next.focus({ preventScroll: true });
-    next.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-  }
+  focusEl(findNextElement(current, dir));
 }
 
 function activateFocused() {
   const current = document.activeElement as HTMLElement | null;
-  if (current && current.matches(FOCUS_SELECTOR) && current.tagName !== 'INPUT') {
-    current.click();
-  }
+  if (isInRoot(current, activeRoot()) && current.tagName !== 'INPUT') current.click();
 }
 
 /**
  * Spatial D-pad / TV remote + Gamepad navigation hook.
- * Supports:
- *  - Fire TV / Android TV / Smart TV remotes (Arrow keys + keyCodes 19-23, 4, 10009)
- *  - Bluetooth / USB Gamepads (Xbox, PlayStation, generic) via Gamepad API
+ * - Fire TV / Android TV remotes (Arrow keys + keyCodes 19-23, 66, 4, 10009)
+ * - Bluetooth / USB Gamepads (Xbox, PlayStation, generic) via Gamepad API
+ * - Focus is scoped to the topmost `[data-tv-scope="true"]` (player, popups)
+ * - Focus is restored when the focused element disappears or when returning to a screen
  */
 export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const active = document.activeElement as HTMLElement | null;
-      if (active && active.matches(FOCUS_SELECTOR) && isVisible(active)) return;
-      const preferred =
-        document.querySelector<HTMLElement>('[data-tv-autofocus="true"]') ??
-        document.querySelector<HTMLElement>(FOCUS_SELECTOR);
-      preferred?.focus({ preventScroll: true });
-    }, 60);
-    return () => window.clearTimeout(timer);
-  }, [routeKey]);
+  const [instanceId] = useState(() => nextInstanceId++);
 
   useEffect(() => {
+    instanceStack.push(instanceId);
+    return () => {
+      const idx = instanceStack.lastIndexOf(instanceId);
+      if (idx >= 0) instanceStack.splice(idx, 1);
+    };
+  }, [instanceId]);
+
+  // Remember focus per screen
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if (!isTopInstance(instanceId)) return;
+      const el = e.target as HTMLElement | null;
+      const key = el?.getAttribute?.('data-tv-key');
+      if (routeKey && key && !el?.closest(SCOPE_SELECTOR)) lastFocusByRoute.set(routeKey, key);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [instanceId, routeKey]);
+
+  // Autofocus on screen change; keep retrying while content loads, and recover lost focus
+  useEffect(() => {
+    let settled = false;
+    const tryFocus = (force: boolean) => {
+      if (!isTopInstance(instanceId)) return;
+      const root = activeRoot();
+      const active = document.activeElement;
+      const lost = !isInRoot(active, root) || !isVisible(active as HTMLElement);
+      const onRail = active instanceof HTMLElement && Boolean(active.closest('.tv-rail'));
+      if (!force && !lost) return;
+      if (force && !lost && !onRail && settled) return;
+      const target = preferredTarget(root, routeKey);
+      if (target && (lost || (force && !settled && onRail && !target.closest('.tv-rail')))) {
+        focusEl(target);
+        if (!target.closest('.tv-rail')) settled = true;
+      }
+    };
+
+    // Retry for the first ~3s while the screen's data loads
+    const started = Date.now();
+    const interval = window.setInterval(() => {
+      tryFocus(true);
+      if (settled || Date.now() - started > 8000) window.clearInterval(interval);
+    }, 120);
+    tryFocus(true);
+
+    // Recover whenever the focused element is removed (re-render, modal closed, etc.)
+    const observer = new MutationObserver(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) tryFocus(false);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      window.clearInterval(interval);
+      observer.disconnect();
+    };
+  }, [instanceId, routeKey]);
+
+  // Keyboard / TV remote
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isTopInstance(instanceId)) return;
       const key = e.key;
       const kc = e.keyCode;
-      const dirMap: Record<string, 'up' | 'down' | 'left' | 'right'> = {
+      const dirMap: Record<string, Dir> = {
         ArrowUp: 'up',
         ArrowDown: 'down',
         ArrowLeft: 'left',
@@ -105,21 +201,30 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
       }
 
       if (dir) {
+        lastKeyboardAt = Date.now();
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        moveFocus(dir);
+        moveFocus(dir, routeKey);
         return;
       }
 
-      if (key === 'Enter' || key === ' ' || key === 'Select' || kc === 23 || kc === 66) {
+      if (key === 'Enter' || key === 'Select' || kc === 13 || kc === 23 || kc === 66) {
+        lastKeyboardAt = Date.now();
+        if (e.defaultPrevented) return;
         const current = document.activeElement as HTMLElement | null;
-        if (current && current.matches(FOCUS_SELECTOR) && current.tagName !== 'INPUT') {
+        if (isInRoot(current, activeRoot()) && current.tagName !== 'INPUT') {
           e.preventDefault();
-          current.click();
+          if (!e.repeat) current.click();
+        } else {
+          e.preventDefault();
+          focusEl(preferredTarget(activeRoot(), routeKey));
         }
         return;
       }
 
       if (key === 'Escape' || key === 'Backspace' || key === 'GoBack' || key === 'BrowserBack' || kc === 4 || kc === 10009) {
+        lastKeyboardAt = Date.now();
+        if (e.defaultPrevented) return;
         const current = document.activeElement as HTMLElement | null;
         if (current?.tagName === 'INPUT' && key === 'Backspace') return;
         if (onBack) {
@@ -131,7 +236,7 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack]);
+  }, [instanceId, onBack, routeKey]);
 
   // Gamepad API polling (Xbox / PlayStation / Bluetooth controllers)
   useEffect(() => {
@@ -141,8 +246,14 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
     const prevButtons: Record<number, boolean> = {};
 
     const poll = (now: number) => {
+      if (!isTopInstance(instanceId)) {
+        rafId = requestAnimationFrame(poll);
+        return;
+      }
       const pads = navigator.getGamepads();
-      const pad = pads.find((p) => p && p.connected);
+      const pad = [...pads].find((p) => p && p.connected && p.mapping === 'standard');
+      // Ignore if the same input just arrived as a key event (some remotes report as both)
+      const fromKeyboard = Date.now() - lastKeyboardAt < 400;
       if (pad) {
         const b = pad.buttons;
         const axX = pad.axes[0] ?? 0;
@@ -156,31 +267,40 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
           return isDown && !wasDown;
         };
 
-        // A / Cross (0) -> Select
-        if (justPressed(0)) activateFocused();
-        // B / Circle (1) -> Back
-        if (justPressed(1) && onBack) onBack();
+        const a = justPressed(0);
+        const back = justPressed(1);
+        const up = justPressed(12);
+        const down = justPressed(13);
+        const left = justPressed(14);
+        const right = justPressed(15);
 
-        // D-pad (12=Up, 13=Down, 14=Left, 15=Right) + Left Stick
-        let dir: 'up' | 'down' | 'left' | 'right' | null = null;
-        if (justPressed(12)) dir = 'up';
-        else if (justPressed(13)) dir = 'down';
-        else if (justPressed(14)) dir = 'left';
-        else if (justPressed(15)) dir = 'right';
-        else if (now - lastRepeat > 210) {
-          if (pressed(12) || axY < -0.55) dir = 'up';
-          else if (pressed(13) || axY > 0.55) dir = 'down';
-          else if (pressed(14) || axX < -0.55) dir = 'left';
-          else if (pressed(15) || axX > 0.55) dir = 'right';
-          if (dir) lastRepeat = now;
+        if (!fromKeyboard) {
+          if (a) activateFocused();
+          if (back) {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+          }
+
+          let dir: Dir | null = null;
+          if (up) dir = 'up';
+          else if (down) dir = 'down';
+          else if (left) dir = 'left';
+          else if (right) dir = 'right';
+          else if (now - lastRepeat > 220) {
+            if (pressed(12) || axY < -0.6) dir = 'up';
+            else if (pressed(13) || axY > 0.6) dir = 'down';
+            else if (pressed(14) || axX < -0.6) dir = 'left';
+            else if (pressed(15) || axX > 0.6) dir = 'right';
+          }
+          if (dir) {
+            lastRepeat = now;
+            moveFocus(dir, routeKey);
+          }
         }
-
-        if (dir) moveFocus(dir);
       }
       rafId = requestAnimationFrame(poll);
     };
 
     rafId = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(rafId);
-  }, [onBack]);
+  }, [instanceId, routeKey]);
 }
