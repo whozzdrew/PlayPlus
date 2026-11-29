@@ -55,9 +55,42 @@ export function VideoPlayerModal({
   const [embedFocused, setEmbedFocused] = useState(false);
 
   const sources = playback?.sources ?? [];
-  const [activeSourceIndex, setActiveSourceIndex] = useState(0);
+  const defaultTvIndex = startFullscreen
+    ? Math.max(0, sources.findIndex((s) => s.id === 'vidlink-server'))
+    : 0;
+  const [userSourceIndex, setUserSourceIndex] = useState<number | null>(null);
+  const activeSourceIndex = userSourceIndex ?? defaultTvIndex;
   const activeSource: PlaybackSource | null = sources[activeSourceIndex] ?? sources[0] ?? null;
   const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
+  const [hudVisible, setHudVisible] = useState(true);
+  const hudTimerRef = useRef<number | null>(null);
+
+  const bumpHud = useCallback(() => {
+    setHudVisible(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    if (isFullscreen) {
+      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
+    }
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      setHudVisible(true);
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      return;
+    }
+    bumpHud();
+    const wake = () => bumpHud();
+    window.addEventListener('keydown', wake, true);
+    window.addEventListener('mousemove', wake);
+    window.addEventListener('pointerdown', wake);
+    return () => {
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      window.removeEventListener('keydown', wake, true);
+      window.removeEventListener('mousemove', wake);
+      window.removeEventListener('pointerdown', wake);
+    };
+  }, [bumpHud, isFullscreen]);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -123,7 +156,7 @@ export function VideoPlayerModal({
 
   const handleSourceFailure = useCallback(() => {
     if (activeSourceIndex + 1 < sources.length) {
-      setActiveSourceIndex((i) => i + 1);
+      setUserSourceIndex(activeSourceIndex + 1);
       return;
     }
     if (retryCount >= MAX_RETRIES) {
@@ -143,7 +176,7 @@ export function VideoPlayerModal({
     }
     setIsRetrying(false);
     setRetryCount((r) => r + 1);
-    setActiveSourceIndex(0);
+    setUserSourceIndex(null);
   }, [isRetrying, countdown]);
 
   const toggleFullscreen = useCallback(() => {
@@ -308,13 +341,21 @@ export function VideoPlayerModal({
     setMuted(v.muted);
   };
 
+  const seekBy = (delta: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    const next = Math.max(0, Math.min(v.duration || Number.MAX_SAFE_INTEGER, v.currentTime + delta));
+    v.currentTime = next;
+    setCurrentTime(next);
+  };
+
   const inWatchlist = isInList(media.type, media.id, 'watchlist');
   const isFavorite = isInList(media.type, media.id, 'favorite');
 
   return (
     <motion.div
       ref={containerRef}
-      className={`pp-modal-backdrop ${isFullscreen ? 'is-fullscreen' : ''}`}
+      className={`pp-modal-backdrop ${isFullscreen ? 'is-fullscreen' : ''} ${isFullscreen && !hudVisible ? 'is-hud-hidden' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={media.title}
@@ -390,7 +431,7 @@ export function VideoPlayerModal({
               onClick={() => {
                 setRetryCount(0);
                 setHasPermanentError(false);
-                setActiveSourceIndex(0);
+                setUserSourceIndex(null);
               }}
             >
               Reintentar ahora
@@ -438,16 +479,17 @@ export function VideoPlayerModal({
               </video>
 
               <div
+                className="pp-video-controls"
                 style={{
                   position: 'absolute',
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  padding: '28px 18px 16px',
-                  background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.88) 100%)',
+                  padding: '28px 24px 20px',
+                  background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.92) 100%)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 10,
+                  gap: 12,
                 }}
               >
                 <input
@@ -463,12 +505,47 @@ export function VideoPlayerModal({
                   aria-label="Seek"
                   style={{ width: '100%', accentColor: '#ffffff', cursor: 'pointer' }}
                 />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <button type="button" className="pp-icon-btn" onClick={togglePlay} aria-label="Play or pause">
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="pp-icon-btn"
+                      onClick={() => seekBy(-10)}
+                      aria-label="Rewind 10 seconds"
+                      title="-10s"
+                      style={{ width: 'auto', padding: '0 10px', fontSize: 12, fontWeight: 700 }}
+                    >
+                      -10s
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      data-tv-autofocus="true"
+                      className="pp-icon-btn"
+                      onClick={togglePlay}
+                      aria-label="Play or pause"
+                    >
                       {playing ? <PauseIcon /> : <PlayIcon />}
                     </button>
-                    <button type="button" className="pp-icon-btn" onClick={toggleMute} aria-label="Mute">
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="pp-icon-btn"
+                      onClick={() => seekBy(10)}
+                      aria-label="Forward 10 seconds"
+                      title="+10s"
+                      style={{ width: 'auto', padding: '0 10px', fontSize: 12, fontWeight: 700 }}
+                    >
+                      +10s
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="pp-icon-btn"
+                      onClick={toggleMute}
+                      aria-label="Mute"
+                    >
                       <VolumeIcon muted={muted} />
                     </button>
                     <span style={{ color: 'var(--text-silver)', fontVariantNumeric: 'tabular-nums' }}>
@@ -477,7 +554,13 @@ export function VideoPlayerModal({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span className="pp-badge">{activeSource.label}</span>
-                    <button type="button" className="pp-icon-btn" onClick={toggleFullscreen} aria-label="Fullscreen">
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="pp-icon-btn"
+                      onClick={toggleFullscreen}
+                      aria-label="Fullscreen"
+                    >
                       <FullscreenIcon />
                     </button>
                   </div>
@@ -500,7 +583,7 @@ export function VideoPlayerModal({
               data-tv-focus="true"
               className={`pp-server-pill ${idx === activeSourceIndex ? 'is-active' : ''}`}
               onClick={() => {
-                setActiveSourceIndex(idx);
+                setUserSourceIndex(idx);
                 setIsRetrying(false);
                 setHasPermanentError(false);
               }}

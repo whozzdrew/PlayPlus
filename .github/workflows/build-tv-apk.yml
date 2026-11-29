@@ -41,6 +41,7 @@ jobs:
 
       - name: Build web application
         env:
+          VITE_TV_ONLY: 'true'
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://sntbaqwgsvnkmribjgmr.supabase.co' }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_nZVP10hKr9BUuiymQvF1YQ_W9d-VH08' }}
         run: pnpm build

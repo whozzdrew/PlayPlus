@@ -3,7 +3,9 @@ package com.playplus.app;
 import android.app.UiModeManager;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.os.Bundle;
 import android.view.KeyEvent;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
@@ -15,38 +17,55 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView != null) {
+            WebSettings settings = webView.getSettings();
+            settings.setSupportMultipleWindows(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+        }
+    }
+
+    private void emitKey(WebView webView, String key, int keyCode) {
+        webView.evaluateJavascript(
+            "window.dispatchEvent(new KeyboardEvent('keydown', { key: '" + key + "', keyCode: " + keyCode + ", bubbles: true, cancelable: true }));",
+            null
+        );
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             int keyCode = event.getKeyCode();
             WebView webView = getBridge() != null ? getBridge().getWebView() : null;
 
             if (webView != null) {
-                if (keyCode == KeyEvent.KEYCODE_BACK && isTvMode()) {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));",
-                        null
-                    );
-                    return true;
+                if (isTvMode()) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { emitKey(webView, "ArrowUp", 38); return true; }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { emitKey(webView, "ArrowDown", 40); return true; }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { emitKey(webView, "ArrowLeft", 37); return true; }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { emitKey(webView, "ArrowRight", 39); return true; }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                        emitKey(webView, "Enter", 13);
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_BACK) {
+                        emitKey(webView, "Escape", 27);
+                        return true;
+                    }
                 }
                 if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaPlayPause', keyCode: 85, bubbles: true }));",
-                        null
-                    );
+                    emitKey(webView, "MediaPlayPause", 85);
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaFastForward', keyCode: 90, bubbles: true }));",
-                        null
-                    );
+                    emitKey(webView, "MediaFastForward", 90);
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaRewind', keyCode: 89, bubbles: true }));",
-                        null
-                    );
+                    emitKey(webView, "MediaRewind", 89);
                     return true;
                 }
             }

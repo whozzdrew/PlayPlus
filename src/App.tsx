@@ -23,7 +23,10 @@ const queryClient = new QueryClient({
   },
 });
 
+const TV_ONLY = import.meta.env.VITE_TV_ONLY === 'true';
+
 function isTvDevice(): boolean {
+  if (TV_ONLY) return true;
   if (typeof window === 'undefined') return false;
   if (new URLSearchParams(window.location.search).get('tv') === '1') return true;
   const ua = navigator.userAgent || '';

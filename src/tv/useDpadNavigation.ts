@@ -40,7 +40,7 @@ function isInRoot(el: Element | null, root: ParentNode): el is HTMLElement {
 function focusEl(el: HTMLElement | null | undefined, scroll = true) {
   if (!el) return false;
   el.focus({ preventScroll: true });
-  if (scroll) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  if (scroll) el.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
   return document.activeElement === el;
 }
 
@@ -60,7 +60,15 @@ function preferredTarget(root: ParentNode, routeKey?: string): HTMLElement | nul
 }
 
 function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
-  const candidates = focusables().filter((el) => el !== current);
+  const all = focusables();
+  if (dir === 'right' && current.closest('.tv-rail')) {
+    const stageCandidates = all.filter((el) => !el.closest('.tv-rail'));
+    if (stageCandidates.length) {
+      const auto = stageCandidates.find((el) => el.getAttribute('data-tv-autofocus') === 'true');
+      return auto ?? stageCandidates[0];
+    }
+  }
+  const candidates = all.filter((el) => el !== current);
   if (!candidates.length) return null;
 
   const cur = current.getBoundingClientRect();

@@ -210,6 +210,12 @@ export function TvApp() {
               onClick={() => {
                 setSelectedTitle(null);
                 setTab(item.id);
+                window.setTimeout(() => {
+                  const target =
+                    document.querySelector<HTMLElement>('.tv-stage [data-tv-autofocus="true"]') ??
+                    document.querySelector<HTMLElement>('.tv-stage [data-tv-focus="true"]');
+                  target?.focus({ preventScroll: true });
+                }, 80);
               }}
             >
               <span style={{ flexShrink: 0, display: 'inline-flex' }}>{item.icon}</span>
@@ -609,16 +615,18 @@ export function TvApp() {
               </span>
               <span>{lang === 'es' ? 'Español' : 'English'}</span>
             </button>
-            <button
-              type="button"
-              data-tv-focus="true"
-              className="tv-btn"
-              onClick={() => {
-                window.location.href = '/';
-              }}
-            >
-              Switch to Standard / Mobile View
-            </button>
+            {import.meta.env.VITE_TV_ONLY !== 'true' && (
+              <button
+                type="button"
+                data-tv-focus="true"
+                className="tv-btn"
+                onClick={() => {
+                  window.location.href = '/';
+                }}
+              >
+                Switch to Standard / Mobile View
+              </button>
+            )}
           </div>
         )}
       </main>

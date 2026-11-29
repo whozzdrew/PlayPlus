@@ -1272,3 +1272,35 @@ img {
   outline: 3px solid #ffffff;
   outline-offset: 3px;
 }
+
+/* Fullscreen Netflix-style auto-hiding player HUD */
+.pp-modal-backdrop.is-fullscreen .pp-player-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 8;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 100%);
+  transition: opacity 260ms ease, transform 260ms ease;
+}
+
+.pp-modal-backdrop.is-fullscreen .pp-server-pills {
+  position: absolute;
+  top: 56px;
+  left: 0;
+  right: 0;
+  z-index: 7;
+  background: transparent;
+  transition: opacity 260ms ease, transform 260ms ease;
+}
+
+.pp-modal-backdrop.is-fullscreen .pp-video-controls {
+  transition: opacity 260ms ease, transform 260ms ease;
+}
+
+.pp-modal-backdrop.is-fullscreen.is-hud-hidden .pp-player-header,
+.pp-modal-backdrop.is-fullscreen.is-hud-hidden .pp-server-pills,
+.pp-modal-backdrop.is-fullscreen.is-hud-hidden .pp-video-controls {
+  opacity: 0;
+  pointer-events: none;
+}
