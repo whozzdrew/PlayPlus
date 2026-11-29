@@ -825,6 +825,7 @@ export function TvApp() {
           episode={playerTarget.episode}
           episodeTitle={playerTarget.episodeTitle}
           stillPath={playerTarget.stillPath}
+          startFullscreen
           onClose={() => setPlayerTarget(null)}
         />
       )}

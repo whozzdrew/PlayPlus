@@ -27,6 +27,7 @@ interface VideoPlayerModalProps {
   episodeTitle?: string | null;
   stillPath?: string | null;
   startAtSeconds?: number;
+  startFullscreen?: boolean;
   onClose: () => void;
 }
 
@@ -42,6 +43,7 @@ export function VideoPlayerModal({
   episodeTitle = null,
   stillPath = null,
   startAtSeconds = 0,
+  startFullscreen = false,
   onClose,
 }: VideoPlayerModalProps) {
   const { copy, lang } = useAuth();
@@ -53,7 +55,7 @@ export function VideoPlayerModal({
   const sources = playback?.sources ?? [];
   const [activeSourceIndex, setActiveSourceIndex] = useState(0);
   const activeSource: PlaybackSource | null = sources[activeSourceIndex] ?? sources[0] ?? null;
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -164,36 +166,48 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (isFullscreen) setIsFullscreen(false);
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+        if (isFullscreen && !startFullscreen) setIsFullscreen(false);
         else onClose();
+        return;
       }
       if (!videoRef.current || activeSource?.kind === 'embed') return;
-      if (e.key === ' ') {
+      if (e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'PlayPause' || e.keyCode === 85 || e.keyCode === 179) {
         e.preventDefault();
         if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
         else videoRef.current.pause();
+      } else if (e.key === 'MediaPlay' || e.keyCode === 126) {
+        videoRef.current.play().catch(() => undefined);
+      } else if (e.key === 'MediaPause' || e.keyCode === 127) {
+        videoRef.current.pause();
       } else if (e.key === 'f' || e.key === 'F') {
         toggleFullscreen();
       } else if (e.key === 'm' || e.key === 'M') {
         videoRef.current.muted = !videoRef.current.muted;
         setMuted(videoRef.current.muted);
-      } else if (e.key === 'ArrowRight') {
+      } else if (e.key === 'ArrowRight' || e.key === 'MediaFastForward' || e.keyCode === 90) {
         videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'MediaRewind' || e.keyCode === 89) {
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeSource?.kind, isFullscreen, onClose, toggleFullscreen]);
+  }, [activeSource?.kind, isFullscreen, onClose, startFullscreen, toggleFullscreen]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind === 'embed' || !videoRef.current) return;
     const video = videoRef.current;
     let hls: Hls | null = null;
 
+    const disableSubtitles = () => {
+      for (let i = 0; i < video.textTracks.length; i++) {
+        video.textTracks[i].mode = 'disabled';
+      }
+    };
+
     const seekIfNeeded = () => {
+      disableSubtitles();
       if (startAtSeconds > 10 && Number.isFinite(video.duration) && startAtSeconds < video.duration - 10) {
         video.currentTime = startAtSeconds;
       }
@@ -207,9 +221,13 @@ export function VideoPlayerModal({
         video.addEventListener('error', handleSourceFailure, { once: true });
       } else if (Hls.isSupported()) {
         hls = new Hls({ enableWorker: true });
+        hls.subtitleDisplay = false;
         hls.loadSource(activeSource.url);
         hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, seekIfNeeded);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (hls) hls.subtitleTrack = -1;
+          seekIfNeeded();
+        });
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (data.fatal) handleSourceFailure();
         });

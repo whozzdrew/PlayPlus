@@ -82,8 +82,8 @@ export const filmpireViewerProvider: PlaybackProvider = {
         kind: 'embed',
         url:
           type === 'movie'
-            ? `https://vidlink.pro/movie/${id}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`
-            : `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`,
+            ? `https://vidlink.pro/movie/${id}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&subtitles=false`
+            : `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&subtitles=false`,
         label: '1080p',
         license: 'Streaming Host',
         subtitles: [],

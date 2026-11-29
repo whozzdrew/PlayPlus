@@ -67,6 +67,7 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const key = e.key;
+      const kc = e.keyCode;
       const dirMap: Record<string, 'up' | 'down' | 'left' | 'right'> = {
         ArrowUp: 'up',
         ArrowDown: 'down',
@@ -74,7 +75,14 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
         ArrowRight: 'right',
       };
 
-      const dir = dirMap[key];
+      let dir = dirMap[key];
+      if (!dir) {
+        if (kc === 19) dir = 'up';
+        else if (kc === 20) dir = 'down';
+        else if (kc === 21) dir = 'left';
+        else if (kc === 22) dir = 'right';
+      }
+
       if (dir) {
         e.preventDefault();
         const current = document.activeElement as HTMLElement | null;
@@ -91,7 +99,7 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
         return;
       }
 
-      if (key === 'Enter' || key === ' ') {
+      if (key === 'Enter' || key === ' ' || key === 'Select' || kc === 23 || kc === 66) {
         const current = document.activeElement as HTMLElement | null;
         if (current && current.matches(FOCUS_SELECTOR) && current.tagName !== 'INPUT') {
           e.preventDefault();
@@ -100,7 +108,7 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
         return;
       }
 
-      if (key === 'Escape' || key === 'Backspace' || key === 'GoBack' || key === 'BrowserBack') {
+      if (key === 'Escape' || key === 'Backspace' || key === 'GoBack' || key === 'BrowserBack' || kc === 4 || kc === 10009) {
         const current = document.activeElement as HTMLElement | null;
         if (current?.tagName === 'INPUT' && key === 'Backspace') return;
         if (onBack) {
