@@ -62,6 +62,7 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/tv/*" element={<TvApp />} />
+            <Route path="/live" element={tvAuto ? <TvApp /> : <LiveTvPage />} />
             <Route
               path="*"
               element={
@@ -73,7 +74,6 @@ export function App() {
                       <Route path="/" element={<HomePage />} />
                       <Route path="/movies" element={<CatalogPage type="movie" />} />
                       <Route path="/series" element={<CatalogPage type="tv" />} />
-                      <Route path="/live" element={<LiveTvPage />} />
                       <Route path="/search" element={<SearchPage />} />
                       <Route path="/title/:type/:id" element={<TitleDetailPage />} />
                       <Route path="/library" element={<LibraryPage />} />
