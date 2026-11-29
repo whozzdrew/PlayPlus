@@ -19,9 +19,9 @@ import { directFilmpire } from './directFilmpire';
 
 export function getStoredPlaybackPrefs(): UserPlaybackPreferences {
   const defaults: UserPlaybackPreferences = {
-    preferredAudio: 'en',
-    secondaryAudio: 'original',
-    thirdAudio: 'es-419',
+    preferredAudio: 'es-419',
+    secondaryAudio: 'es-ES',
+    thirdAudio: 'en',
     preferredSubtitles: 'es',
     preferredQuality: 'auto',
     preferredProvider: 'auto',

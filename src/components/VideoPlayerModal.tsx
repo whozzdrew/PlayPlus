@@ -65,7 +65,6 @@ export function VideoPlayerModal({
   const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
   const [hudVisible, setHudVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [switchingProvider, setSwitchingProvider] = useState(false);
   const [prefs, setPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
   const [failoverNotice, setFailoverNotice] = useState<string | null>(null);
   const hudTimerRef = useRef<number | null>(null);
@@ -196,6 +195,28 @@ export function VideoPlayerModal({
             persistProgress(duration, duration, true);
           } else if (data.event === 'error' && String(data.info || '').toLowerCase().includes('no sources')) {
             handleSourceFailure();
+          }
+          return;
+        }
+        if (event.origin === 'https://facilitoplay.com' && data?.source === 'facilitoplay') {
+          if (data.event === 'unavailable' || data.event === 'error') {
+            handleSourceFailure();
+            return;
+          }
+          const ct = typeof data.currentTime === 'number' ? data.currentTime : undefined;
+          const dur = typeof data.duration === 'number' ? data.duration : undefined;
+          if (typeof dur === 'number' && dur > 0) setDuration(dur);
+          if (typeof ct === 'number') setCurrentTime(ct);
+          if (data.event === 'play') {
+            setPlaying(true);
+          } else if (data.event === 'pause') {
+            setPlaying(false);
+            if (ct !== undefined && dur && dur > 0) persistProgress(ct, dur);
+          } else if (data.event === 'time' && ct !== undefined && dur && dur > 0 && ct - lastSavedRef.current >= 5) {
+            lastSavedRef.current = ct;
+            persistProgress(ct, dur);
+          } else if (data.event === 'ended' && dur && dur > 0) {
+            persistProgress(dur, dur, true);
           }
           return;
         }
@@ -463,49 +484,19 @@ export function VideoPlayerModal({
                 const nextLang = available[(curIdx + 1) % available.length];
                 const matchIdx = sources.findIndex((s) => s.audioLanguage === nextLang);
                 if (matchIdx >= 0) {
-                  setSwitchingProvider(true);
                   setUserSourceIndex(matchIdx);
                   updatePrefs({ preferredAudio: nextLang, lastProvider: sources[matchIdx].providerId });
-                  window.setTimeout(() => setSwitchingProvider(false), 600);
                 }
               }}
               title={lang === 'es' ? 'Cambiar idioma de audio' : 'Switch audio language'}
             >
               <span>
-                Audio:{' '}
+                {lang === 'es' ? 'Idioma' : 'Audio'}:{' '}
                 {activeSource?.audioLanguage === 'es-419' || activeSource?.audioLanguage === 'es-ES'
                   ? 'Español'
                   : 'Inglés'}
               </span>
             </button>
-            {sources.length > 1 && (
-              <button
-                type="button"
-                data-tv-focus="true"
-                className="pp-btn-secondary pp-btn-sm"
-                style={{ height: 32, fontSize: 12 }}
-                onClick={() => {
-                  const nextIdx = (activeSourceIndex + 1) % sources.length;
-                  const nextSrc = sources[nextIdx];
-                  setSwitchingProvider(true);
-                  setUserSourceIndex(nextIdx);
-                  if (nextSrc.audioLanguage && nextSrc.audioLanguage !== prefs.preferredAudio) {
-                    setFailoverNotice(
-                      lang === 'es'
-                        ? `${nextSrc.provider} no ofrece ${prefs.preferredAudio === 'es-419' ? 'Español latino' : prefs.preferredAudio}; reproduciendo en ${nextSrc.audioLabel ?? nextSrc.audioLanguage}`
-                        : `${nextSrc.provider} does not offer ${prefs.preferredAudio}; playing ${nextSrc.audioLabel ?? nextSrc.audioLanguage}`,
-                    );
-                  } else {
-                    setFailoverNotice(null);
-                  }
-                  updatePrefs({ lastProvider: nextSrc.providerId });
-                  window.setTimeout(() => setSwitchingProvider(false), 600);
-                }}
-                title={lang === 'es' ? 'Cambiar proveedor' : 'Switch provider'}
-              >
-                <span>{switchingProvider ? 'Cambiando…' : `Proveedor: ${activeSource?.provider.split(' ')[0] ?? ''}`}</span>
-              </button>
-            )}
           </>
         )}
         {onNextEpisode && (
@@ -557,7 +548,7 @@ export function VideoPlayerModal({
         ) : hasPermanentError ? (
           <div style={{ textAlign: 'center', padding: 28, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
-              Content Temporarily Unavailable, please check in a minute
+              Contenido no disponible
             </div>
             <button
               type="button"
@@ -576,7 +567,7 @@ export function VideoPlayerModal({
         ) : isRetrying ? (
           <div style={{ textAlign: 'center', padding: 28, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-silver)' }}>
-              Content Temporarily Unavailable Retrying in {countdown} seconds
+              Contenido temporalmente no disponible. Reintentando en {countdown} s
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
               Intento {retryCount + 1} de {MAX_RETRIES}
@@ -592,8 +583,12 @@ export function VideoPlayerModal({
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-presentation"
-              referrerPolicy="no-referrer"
+              {...(activeSource.providerId !== 'facilitoplay' && activeSource.providerId !== 'unlimplay'
+                ? {
+                    sandbox: 'allow-scripts allow-same-origin allow-forms allow-modals allow-presentation',
+                    referrerPolicy: 'no-referrer' as const,
+                  }
+                : {})}
               allowFullScreen
               onLoad={() => {
                 if (startFullscreen) {
@@ -981,56 +976,6 @@ export function VideoPlayerModal({
                     >
                       {isSelected && '✓ '}
                       {q === 'auto' ? 'Auto' : q === '2160p' ? '2160p (4K)' : q}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* PLAYBACK SERVER */}
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#9ca3af' }}>
-                {lang === 'es' ? 'SERVIDOR DE REPRODUCCIÓN' : 'PLAYBACK SERVER'}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {sources.map((s, idx) => {
-                  const isSelected = idx === activeSourceIndex;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      data-tv-focus="true"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '12px 14px',
-                        borderRadius: 10,
-                        background: isSelected ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)',
-                        border: isSelected ? '1.5px solid #ffffff' : '1px solid rgba(255,255,255,0.08)',
-                        color: '#ffffff',
-                        textAlign: 'left',
-                      }}
-                      onClick={() => {
-                        setUserSourceIndex(idx);
-                        setIsRetrying(false);
-                        setHasPermanentError(false);
-                        setFailoverNotice(null);
-                        setSettingsOpen(false);
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 14, fontWeight: 600 }}>
-                          {isSelected ? '✓ ' : ''}
-                          {s.provider}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>
-                          {s.audioLabel ?? 'Multi-audio'} · {s.label}
-                        </div>
-                      </div>
-                      <span className="pp-badge" style={{ fontSize: 11 }}>
-                        {s.availabilityStatus === 'unavailable' ? 'Offline' : 'Disponible'}
-                      </span>
                     </button>
                   );
                 })}
