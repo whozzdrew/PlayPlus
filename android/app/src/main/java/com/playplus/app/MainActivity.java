@@ -45,6 +45,17 @@ public class MainActivity extends BridgeActivity {
                 up.recycle();
             });
         }
+
+        @JavascriptInterface
+        public void sendSeekKey(boolean forward) {
+            final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            final int code = forward ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+            webView.post(() -> {
+                webView.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+                webView.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+            });
+        }
     }
 
     private boolean isTvMode() {
@@ -80,45 +91,57 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            int keyCode = event.getKeyCode();
-            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        int keyCode = event.getKeyCode();
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
 
-            if (webView != null) {
-                if (isTvMode()) {
-                    if (keyCode == KeyEvent.KEYCODE_BACK) {
+        if (webView != null) {
+            // Always intercept media playback keys first so iframes/WebView never swallow them
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "MediaPlayPause", 85);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "MediaFastForward", 90);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "MediaRewind", 89);
+                return true;
+            }
+
+            if (isTvMode()) {
+                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
                         embedMode = false;
                         emitKey(webView, "Escape", 27);
-                        return true;
                     }
-                    if (keyCode == KeyEvent.KEYCODE_MENU) {
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_MENU) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
                         embedMode = false;
                         emitKey(webView, "ContextMenu", 93);
-                        return true;
                     }
-                    // When controlling an embedded player iframe, pass D-pad, OK, and media keys directly to WebView
-                    if (embedMode) {
-                        return super.dispatchKeyEvent(event);
-                    }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { emitKey(webView, "ArrowUp", 38); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { emitKey(webView, "ArrowDown", 40); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { emitKey(webView, "ArrowLeft", 37); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { emitKey(webView, "ArrowRight", 39); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-                        emitKey(webView, "Enter", 13);
-                        return true;
-                    }
-                }
-                if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-                    emitKey(webView, "MediaPlayPause", 85);
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                    emitKey(webView, "MediaFastForward", 90);
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "ArrowUp", 38);
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                    emitKey(webView, "MediaRewind", 89);
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "ArrowDown", 40);
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "ArrowLeft", 37);
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "ArrowRight", 39);
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) emitKey(webView, "Enter", 13);
                     return true;
                 }
             }

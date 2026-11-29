@@ -377,6 +377,36 @@ export function VideoPlayerModal({
     return () => document.removeEventListener('focusin', onFocusIn);
   }, []);
 
+  const toggleEmbedPlayback = useCallback(() => {
+    const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
+    bridge?.tapCenter?.();
+    try {
+      iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ source: 'bingeapi_host', command: 'toggle' }), '*');
+      iframeRef.current?.contentWindow?.postMessage({ source: 'playplus', command: 'toggle' }, '*');
+    } catch {
+      // ignore cross-origin postMessage errors
+    }
+    setPlaying((p) => !p);
+  }, []);
+
+  const seekEmbed = useCallback(
+    (delta: number) => {
+      const target = Math.max(0, Math.floor(currentTime + delta));
+      const bridge = (window as unknown as { PlayPlusNative?: { sendSeekKey?: (forward: boolean) => void } }).PlayPlusNative;
+      bridge?.sendSeekKey?.(delta > 0);
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ source: 'bingeapi_host', command: 'seek', time: target }),
+          '*',
+        );
+      } catch {
+        // ignore cross-origin postMessage errors
+      }
+      setCurrentTime(target);
+    },
+    [currentTime],
+  );
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const kc = e.keyCode;
@@ -397,34 +427,69 @@ export function VideoPlayerModal({
           closeSettingsAndRefocus();
           return;
         }
-        if (document.activeElement?.tagName === 'IFRAME' || embedFocused) {
-          returnToControls();
-          return;
-        }
         if (isFullscreen && !startFullscreen) setIsFullscreen(false);
         else onClose();
         return;
       }
 
-      if (!settingsOpen && isFullscreen && activeSource?.kind === 'embed' && !embedFocused) {
-        if (e.key === 'ArrowDown' || kc === 20) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          focusEmbed();
-          setHudVisible(false);
-          return;
-        }
-      }
-
       if (activeSource?.kind === 'embed') {
         if (e.key === 'MediaPlayPause' || e.key === 'PlayPause' || kc === 85 || kc === 179) {
           e.preventDefault();
-          const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
-          bridge?.tapCenter?.();
-          try {
-            iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ source: 'bingeapi_host', command: 'toggle' }), '*');
-          } catch {
-            // ignore
+          e.stopImmediatePropagation();
+          toggleEmbedPlayback();
+          bumpHud();
+          return;
+        }
+        if (e.key === 'MediaFastForward' || kc === 90) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          seekEmbed(10);
+          bumpHud();
+          return;
+        }
+        if (e.key === 'MediaRewind' || kc === 89) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          seekEmbed(-10);
+          bumpHud();
+          return;
+        }
+
+        if (!settingsOpen && isFullscreen) {
+          if (!hudVisible || embedFocused) {
+            if (e.key === 'Enter' || e.key === ' ' || kc === 13 || kc === 23) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              toggleEmbedPlayback();
+              bumpHud();
+              return;
+            }
+            if (e.key === 'ArrowLeft' || kc === 21) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              seekEmbed(-10);
+              bumpHud();
+              return;
+            }
+            if (e.key === 'ArrowRight' || kc === 22) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              seekEmbed(10);
+              bumpHud();
+              return;
+            }
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || kc === 19 || kc === 20) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              returnToControls();
+              return;
+            }
+          } else if (e.key === 'ArrowDown' || kc === 20) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            setEmbedFocused(true);
+            setHudVisible(false);
+            return;
           }
         }
         return;
@@ -433,35 +498,70 @@ export function VideoPlayerModal({
       if (!videoRef.current) return;
       if (e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'PlayPause' || kc === 85 || kc === 179) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
         else videoRef.current.pause();
+        bumpHud();
       } else if (e.key === 'MediaPlay' || kc === 126) {
+        e.preventDefault();
         videoRef.current.play().catch(() => undefined);
+        bumpHud();
       } else if (e.key === 'MediaPause' || kc === 127) {
+        e.preventDefault();
         videoRef.current.pause();
+        bumpHud();
       } else if (e.key === 'f' || e.key === 'F') {
         toggleFullscreen();
       } else if (e.key === 'm' || e.key === 'M') {
         videoRef.current.muted = !videoRef.current.muted;
         setMuted(videoRef.current.muted);
       } else if (e.key === 'MediaFastForward' || kc === 90) {
+        e.preventDefault();
         videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
+        bumpHud();
       } else if (e.key === 'MediaRewind' || kc === 89) {
+        e.preventDefault();
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
+        bumpHud();
+      } else if (!settingsOpen && isFullscreen && !hudVisible) {
+        if (e.key === 'Enter' || kc === 13 || kc === 23) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
+          else videoRef.current.pause();
+          bumpHud();
+        } else if (e.key === 'ArrowLeft' || kc === 21) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
+          bumpHud();
+        } else if (e.key === 'ArrowRight' || kc === 22) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
+          bumpHud();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || kc === 19 || kc === 20) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          bumpHud();
+        }
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [
     activeSource?.kind,
+    bumpHud,
     closeSettingsAndRefocus,
     embedFocused,
-    focusEmbed,
+    hudVisible,
     isFullscreen,
     onClose,
     returnToControls,
+    seekEmbed,
     settingsOpen,
     startFullscreen,
+    toggleEmbedPlayback,
     toggleFullscreen,
   ]);
 
@@ -613,23 +713,42 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
-        {isFullscreen && activeSource?.kind === 'embed' && !embedFocused && (
-          <button
-            type="button"
-            data-tv-focus="true"
-            data-tv-autofocus="true"
-            data-tv-key="player-resume-embed"
-            className="pp-btn-primary pp-btn-sm"
-            style={{ height: 32, fontSize: 12 }}
-            onClick={() => {
-              focusEmbed();
-              setHudVisible(false);
-            }}
-            title={lang === 'es' ? 'Volver a controlar el video (o presiona Abajo)' : 'Return to video controls (or press Down)'}
-          >
-            <PlayIcon style={{ width: 13, height: 13 }} />
-            <span>{lang === 'es' ? 'Video' : 'Video'}</span>
-          </button>
+        {isFullscreen && activeSource?.kind === 'embed' && (
+          <>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="pp-btn-secondary pp-btn-sm"
+              style={{ height: 32, fontSize: 12 }}
+              onClick={() => seekEmbed(-10)}
+              title="-10s"
+            >
+              -10s
+            </button>
+            <button
+              type="button"
+              data-tv-focus="true"
+              data-tv-autofocus="true"
+              data-tv-key="player-resume-embed"
+              className="pp-btn-primary pp-btn-sm"
+              style={{ height: 32, fontSize: 12 }}
+              onClick={toggleEmbedPlayback}
+              title={lang === 'es' ? 'Pausar o reanudar' : 'Play or pause'}
+            >
+              {playing ? <PauseIcon style={{ width: 13, height: 13 }} /> : <PlayIcon style={{ width: 13, height: 13 }} />}
+              <span>{playing ? (lang === 'es' ? 'Pausar' : 'Pause') : (lang === 'es' ? 'Reproducir' : 'Play')}</span>
+            </button>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="pp-btn-secondary pp-btn-sm"
+              style={{ height: 32, fontSize: 12 }}
+              onClick={() => seekEmbed(10)}
+              title="+10s"
+            >
+              +10s
+            </button>
+          </>
         )}
         {sources.length > 0 && (
           <>
