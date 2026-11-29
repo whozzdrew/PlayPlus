@@ -112,6 +112,7 @@ export function VideoPlayerModal({
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(startAtSeconds);
+  const [resumeAtSeconds, setResumeAtSeconds] = useState(startAtSeconds);
   const [duration, setDuration] = useState(0);
 
   // Retry logic state
@@ -373,8 +374,8 @@ export function VideoPlayerModal({
 
     const seekIfNeeded = () => {
       disableSubtitles();
-      if (startAtSeconds > 10 && Number.isFinite(video.duration) && startAtSeconds < video.duration - 10) {
-        video.currentTime = startAtSeconds;
+      if (resumeAtSeconds > 5 && Number.isFinite(video.duration) && resumeAtSeconds < video.duration - 10) {
+        video.currentTime = resumeAtSeconds;
       }
       video.play().catch(() => undefined);
     };
@@ -411,7 +412,7 @@ export function VideoPlayerModal({
       }
       if (hls) hls.destroy();
     };
-  }, [activeSource, handleSourceFailure, persistProgress, startAtSeconds]);
+  }, [activeSource, handleSourceFailure, persistProgress, resumeAtSeconds]);
 
   const handleTimeUpdate = () => {
     const v = videoRef.current;
@@ -501,6 +502,10 @@ export function VideoPlayerModal({
                 const nextLang = available[(curIdx + 1) % available.length];
                 const matchIdx = sources.findIndex((s) => s.audioLanguage === nextLang);
                 if (matchIdx >= 0) {
+                  const targetResume = currentTime > 5 ? Math.max(0, Math.floor(currentTime - 5)) : resumeAtSeconds;
+                  setResumeAtSeconds(targetResume);
+                  setCurrentTime(targetResume);
+                  if (duration > 0) persistProgress(targetResume, duration);
                   setUserSourceIndex(matchIdx);
                   updatePrefs({ preferredAudio: nextLang, lastProvider: sources[matchIdx].providerId });
                 }
@@ -594,9 +599,15 @@ export function VideoPlayerModal({
           activeSource.kind === 'embed' ? (
             <iframe
               ref={iframeRef}
-              key={activeSource.url}
+              key={`${activeSource.url}-${resumeAtSeconds}`}
               tabIndex={-1}
-              src={activeSource.url}
+              src={(() => {
+                if (resumeAtSeconds <= 5) return activeSource.url;
+                const sep = activeSource.url.includes('?') ? '&' : '?';
+                const t = Math.floor(resumeAtSeconds);
+                if (activeSource.providerId === 'unlimplay') return `${activeSource.url}${sep}ulp_t=${t}`;
+                return `${activeSource.url}${sep}t=${t}`;
+              })()}
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
               allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
@@ -891,6 +902,10 @@ export function VideoPlayerModal({
                         onClick={() => {
                           const matchIdx = sources.findIndex((s) => s.audioLanguage === opt.code);
                           if (matchIdx >= 0) {
+                            const targetResume = currentTime > 5 ? Math.max(0, Math.floor(currentTime - 5)) : resumeAtSeconds;
+                            setResumeAtSeconds(targetResume);
+                            setCurrentTime(targetResume);
+                            if (duration > 0) persistProgress(targetResume, duration);
                             setUserSourceIndex(matchIdx);
                             setFailoverNotice(null);
                           }
