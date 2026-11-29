@@ -1,0 +1,88 @@
+import type {
+  ApiConfig,
+  ApiErrorBody,
+  BrowseQuery,
+  HomeFeed,
+  MediaDetail,
+  MediaSummary,
+  MediaType,
+  Paged,
+  PlaybackResponse,
+  SearchMode,
+  SeasonDetail,
+  WatchAvailability,
+} from '@shared/types';
+
+function resolveBaseUrl(): string {
+  const explicit = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  if (explicit) return explicit.replace(/\/$/, '');
+  const sbUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  if (sbUrl && !import.meta.env.DEV) {
+    return `${sbUrl.replace(/\/$/, '')}/functions/v1/api`;
+  }
+  return '/api';
+}
+
+const BASE = resolveBaseUrl();
+const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (ANON_KEY && BASE.includes('/functions/v1/')) {
+    headers.apikey = ANON_KEY;
+    headers.Authorization = `Bearer ${ANON_KEY}`;
+  }
+  const res = await fetch(`${BASE}${path}`, { headers, signal });
+  if (!res.ok) {
+    let body: ApiErrorBody | null = null;
+    try {
+      body = (await res.json()) as ApiErrorBody;
+    } catch {
+      // non-json
+    }
+    throw new ApiError(res.status, body?.error?.code ?? 'http_error', body?.error?.message ?? `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  config: () => request<ApiConfig>('/config'),
+  home: () => request<HomeFeed>('/home'),
+  browse: (q: BrowseQuery) => {
+    const p = new URLSearchParams({ type: q.type });
+    if (q.sort) p.set('sort', q.sort);
+    if (q.genre) p.set('genre', q.genre);
+    if (q.years) p.set('years', q.years);
+    if (q.year) p.set('year', String(q.year));
+    if (q.language) p.set('language', q.language);
+    if (q.provider) p.set('provider', q.provider);
+    if (q.page) p.set('page', String(q.page));
+    return request<Paged<MediaSummary>>(`/browse?${p}`);
+  },
+  search: (q: string, mode: SearchMode = 'title', page = 1, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ q, mode, page: String(page) });
+    return request<Paged<MediaSummary>>(`/search?${p}`, signal);
+  },
+  detail: (type: MediaType, id: number, lang: 'es' | 'en' = 'es') => request<MediaDetail>(`/title/${type}/${id}?lang=${lang}`),
+  season: (id: number, season: number) => request<SeasonDetail>(`/title/tv/${id}/season/${season}`),
+  availability: (type: MediaType, id: number, region: string) =>
+    request<WatchAvailability>(`/title/${type}/${id}/availability?region=${encodeURIComponent(region)}`),
+  playback: (type: MediaType, id: number, opts: { season?: number; episode?: number; region?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (opts.season !== undefined) p.set('season', String(opts.season));
+    if (opts.episode !== undefined) p.set('episode', String(opts.episode));
+    if (opts.region) p.set('region', opts.region);
+    const qs = p.toString();
+    return request<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`);
+  },
+};

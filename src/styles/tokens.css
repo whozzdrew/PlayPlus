@@ -1,0 +1,45 @@
+/* Play+ Design Tokens — Apple TV inspired, deep black + charcoal + silver. Zero purple. */
+:root {
+  --bg-canvas: #000000;
+  --bg-elevated: #0b0c0f;
+  --bg-surface: #14151a;
+  --bg-surface-hover: #1d1f26;
+  --bg-surface-glass: rgba(20, 21, 26, 0.78);
+  --bg-pill: rgba(255, 255, 255, 0.12);
+  --bg-pill-hover: rgba(255, 255, 255, 0.2);
+
+  --text-primary: #ffffff;
+  --text-secondary: #b6bac5;
+  --text-muted: #787d8a;
+  --text-silver: #d4d8e2;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.16);
+  --border-focus: rgba(255, 255, 255, 0.55);
+
+  --accent-primary: #ffffff;
+  --accent-primary-text: #000000;
+  --accent-silver: #c8cdd8;
+  --accent-rating: #f0c451;
+  --accent-danger: #e55b5b;
+  --accent-success: #5ac489;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+
+  --rail-width: 224px;
+  --tabbar-height: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.85);
+}

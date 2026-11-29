@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "hono": "jsr:@hono/hono@^4.6.0",
+    "hono/cors": "jsr:@hono/hono@^4.6.0/cors",
+    "@supabase/supabase-js": "jsr:@supabase/supabase-js@^2.49.0"
+  }
+}
