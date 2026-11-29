@@ -92,7 +92,7 @@ export function TvApp() {
   });
   const searchResQuery = useQuery({
     queryKey: ['tv-search', searchQuery],
-    enabled: tab === 'search' && searchQuery.trim().length >= 2,
+    enabled: tab === 'search' && searchQuery.trim().length >= 1,
     queryFn: ({ signal }) => api.search(searchQuery.trim(), 'title', 1, signal),
   });
 
@@ -185,8 +185,11 @@ export function TvApp() {
       {/* Left Collapsible Netflix-TV Rail */}
       <aside className="tv-rail" aria-label="TV navigation">
         <div className="tv-brand">
-          <span>Play+</span>
-          <span className="tv-brand-sub">TV</span>
+          <span className="tv-brand-mini">+</span>
+          <span className="tv-brand-full">
+            <span>Play+</span>
+            <span className="tv-brand-sub">TV</span>
+          </span>
         </div>
 
         <nav className="tv-nav-list">
@@ -359,7 +362,16 @@ export function TvApp() {
                         }
                       >
                         <div className="pp-episode-thumb" style={{ flex: '0 0 210px', width: 210 }}>
-                          {ep.stillPath && <img src={backdropUrl(ep.stillPath, 'w780') ?? ''} alt={ep.name} />}
+                          {(ep.stillPath || detail.backdropPath || detail.posterPath) && (
+                            <img
+                              src={
+                                backdropUrl(ep.stillPath ?? detail.backdropPath, 'w780') ??
+                                posterUrl(detail.posterPath, 'w500') ??
+                                ''
+                              }
+                              alt={ep.name}
+                            />
+                          )}
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>
@@ -483,10 +495,14 @@ export function TvApp() {
                 <button
                   type="button"
                   data-tv-focus="true"
-                  className="tv-btn"
+                  data-tv-key="tv-load-more"
+                  className="tv-btn is-primary"
+                  disabled={tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage}
                   onClick={() => (tab === 'movies' ? moviesQuery.fetchNextPage() : seriesQuery.fetchNextPage())}
                 >
-                  {copy.actions.loadMore}
+                  {(tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage)
+                    ? (lang === 'es' ? 'Cargando...' : 'Loading...')
+                    : copy.actions.loadMore}
                 </button>
               </div>
             )}
@@ -494,83 +510,108 @@ export function TvApp() {
         ) : tab === 'live' ? (
           <GuiaTvView onExit={() => setTab('home')} />
         ) : tab === 'search' ? (
-          /* TV On-Screen Keyboard Search (Netflix TV style) */
-          <div className="tv-search-layout">
-            <div>
-              <button
-                type="button"
-                data-tv-focus="true"
-                className="tv-btn"
-                style={{ width: '100%', height: 42, fontSize: 14, marginBottom: 12, background: 'transparent', border: '1.5px solid rgba(255,255,255,0.28)' }}
-                onClick={() => setTab('home')}
-              >
-                {lang === 'es' ? 'Volver a explorar' : 'Back to Browse'}
-              </button>
+          /* TV On-Screen Keyboard Search (Netflix TV style: fixed keyboard, scrollable vertical posters) */
+          (() => {
+            const qLower = searchQuery.trim().toLowerCase();
+            const homePool = [
+              ...(homeQuery.data?.featured ?? []),
+              ...(homeQuery.data?.rows.flatMap((r) => r.items) ?? []),
+            ];
+            const seenIds = new Set<string>();
+            const dedupedPool = homePool.filter((item) => {
+              const k = `${item.type}-${item.id}`;
+              if (seenIds.has(k)) return false;
+              seenIds.add(k);
+              return true;
+            });
+            const localMatches = qLower
+              ? dedupedPool.filter((m) => m.title.toLowerCase().startsWith(qLower))
+              : dedupedPool;
+            const apiResults = searchResQuery.data?.results ?? [];
+            const mergedSeen = new Set<string>();
+            const searchItems = (qLower ? [...localMatches, ...apiResults] : dedupedPool).filter((m) => {
+              const k = `${m.type}-${m.id}`;
+              if (mergedSeen.has(k)) return false;
+              mergedSeen.add(k);
+              return true;
+            });
 
-              <div className="tv-kbd-top">
-                <button
-                  type="button"
-                  data-tv-focus="true"
-                  className="tv-key"
-                  aria-label="Space"
-                  onClick={() => setSearchQuery((q) => q + ' ')}
-                >
-                  ␣
-                </button>
-                <button
-                  type="button"
-                  data-tv-focus="true"
-                  className="tv-key"
-                  aria-label="Backspace"
-                  onClick={() => setSearchQuery((q) => q.slice(0, -1))}
-                >
-                  ⌫
-                </button>
-              </div>
-
-              <div className="tv-kbd-grid">
-                {KBD_KEYS.map((k, idx) => (
+            return (
+              <div className="tv-search-layout">
+                <div className="tv-search-left">
                   <button
-                    key={k}
                     type="button"
                     data-tv-focus="true"
-                    data-tv-autofocus={idx === 0 ? 'true' : undefined}
-                    className="tv-key"
-                    onClick={() => setSearchQuery((q) => q + k)}
+                    className="tv-btn"
+                    style={{ width: '100%', height: 38, fontSize: 13.5, marginBottom: 10, background: 'transparent', border: '1.5px solid rgba(255,255,255,0.28)' }}
+                    onClick={() => setTab('home')}
                   >
-                    {k}
+                    {lang === 'es' ? 'Volver a explorar' : 'Back to Browse'}
                   </button>
-                ))}
-              </div>
 
-              {/* Autocomplete / Quick Suggestions */}
-              <div className="tv-suggest-list">
-                {(searchResQuery.data?.results?.length
-                  ? searchResQuery.data.results.slice(0, 7).map((r) => r.title)
-                  : (homeQuery.data?.rows[0]?.items ?? []).slice(0, 7).map((r) => r.title)
-                ).map((title) => (
-                  <button
-                    key={title}
-                    type="button"
-                    data-tv-focus="true"
-                    className="tv-suggest-btn"
-                    onClick={() => setSearchQuery(title)}
-                  >
-                    {title}
-                  </button>
-                ))}
-              </div>
-            </div>
+                  <div className="tv-kbd-top">
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-key"
+                      aria-label="Space"
+                      onClick={() => setSearchQuery((q) => q + ' ')}
+                    >
+                      ␣
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-key"
+                      aria-label="Backspace"
+                      onClick={() => setSearchQuery((q) => q.slice(0, -1))}
+                    >
+                      ⌫
+                    </button>
+                  </div>
 
-            <div>
-              <h1 style={{ margin: '0 0 18px', fontSize: 28, fontWeight: 700, minHeight: 36 }}>
-                {searchQuery || <span style={{ color: 'var(--text-muted)', fontSize: 20 }}>{copy.search.placeholder}</span>}
-              </h1>
-              <div className="tv-search-grid">
-                {(searchResQuery.data?.results ?? homeQuery.data?.featured ?? []).map((m) => renderCard(m, true))}
+                  <div className="tv-kbd-grid">
+                    {KBD_KEYS.map((k, idx) => (
+                      <button
+                        key={k}
+                        type="button"
+                        data-tv-focus="true"
+                        data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                        className="tv-key"
+                        onClick={() => setSearchQuery((q) => q + k)}
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Autocomplete / Quick Suggestions */}
+                  <div className="tv-suggest-list">
+                    {searchItems.slice(0, 5).map((item) => (
+                      <button
+                        key={`sug-${item.type}-${item.id}`}
+                        type="button"
+                        data-tv-focus="true"
+                        className="tv-suggest-btn"
+                        onClick={() => setSearchQuery(item.title)}
+                      >
+                        {item.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tv-search-results-pane">
+                  <h1 style={{ margin: '0 0 16px', fontSize: 26, fontWeight: 700, minHeight: 34, flexShrink: 0 }}>
+                    {searchQuery || <span style={{ color: 'var(--text-muted)', fontSize: 19 }}>{copy.search.placeholder}</span>}
+                  </h1>
+                  <div className="tv-search-grid">
+                    {searchItems.map((m) => renderCard(m, false, undefined, 'search'))}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()
         ) : tab === 'library' ? (
           /* TV Library */
           <div style={{ padding: '40px 56px' }}>

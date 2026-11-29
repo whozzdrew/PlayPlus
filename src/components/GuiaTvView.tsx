@@ -45,6 +45,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
   const [category, setCategory] = useState<string>('All');
   const [searchText, setSearchText] = useState<string>('');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [regionOpen, setRegionOpen] = useState<boolean>(false);
   const [activeChannel, setActiveChannel] = useState<LiveChannel | null>(null);
   const [confirmExitOpen, setConfirmExitOpen] = useState<boolean>(false);
   const [statusMap, setStatusMap] = useState<Record<string, ChannelStatus>>({});
@@ -135,16 +136,20 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
       setActiveChannel(null);
       return;
     }
+    if (regionOpen) {
+      setRegionOpen(false);
+      return;
+    }
     if (searchOpen) {
       setSearchOpen(false);
       return;
     }
     setConfirmExitOpen((open) => !open);
-  }, [activeChannel, searchOpen]);
+  }, [activeChannel, regionOpen, searchOpen]);
 
   useDpadNavigation(
     handleBackRequest,
-    `guia-${Boolean(activeChannel)}-${confirmExitOpen}-${searchOpen}-${category}`,
+    `guia-${Boolean(activeChannel)}-${confirmExitOpen}-${regionOpen}-${searchOpen}-${category}`,
   );
 
   // Timeline slots (current half-hour + 4 slots)
@@ -202,19 +207,18 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <select
+          <button
+            type="button"
             data-tv-focus="true"
-            className="pp-select"
-            aria-label="Region"
-            value={country ?? 'US'}
-            onChange={(e) => setCountry(e.target.value)}
+            data-tv-key="guia-region-btn"
+            className={`tv-btn ${regionOpen ? 'is-primary' : ''}`}
+            style={{ height: 38, padding: '0 16px', fontSize: 13.5 }}
+            onClick={() => setRegionOpen((o) => !o)}
           >
-            {LIVE_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.name} ({c.code})
-              </option>
-            ))}
-          </select>
+            <span>
+              {LIVE_COUNTRIES.find((c) => c.code === (country ?? 'US'))?.name ?? country ?? 'US'} ({country ?? 'US'}) ▾
+            </span>
+          </button>
 
           <button
             type="button"
@@ -475,6 +479,72 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
           </div>
         )}
       </div>
+
+      {/* D-pad Friendly Region Picker Modal */}
+      {regionOpen && (
+        <div
+          data-tv-scope="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'rgba(0,0,0,0.82)',
+            backdropFilter: 'blur(12px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            className="pp-panel"
+            style={{
+              maxWidth: 640,
+              width: '100%',
+              padding: 26,
+              background: '#0d0f14',
+              border: '1px solid rgba(255,255,255,0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 18,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>
+                {lang === 'es' ? 'Seleccionar región / país' : 'Select Region / Country'}
+              </h2>
+              <button
+                type="button"
+                data-tv-focus="true"
+                className="tv-btn"
+                style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+                onClick={() => setRegionOpen(false)}
+              >
+                {lang === 'es' ? 'Cerrar' : 'Close'}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
+              {LIVE_COUNTRIES.map((c) => (
+                <button
+                  key={c.code}
+                  type="button"
+                  data-tv-focus="true"
+                  data-tv-autofocus={c.code === (country ?? 'US') ? 'true' : undefined}
+                  className={`tv-btn ${c.code === country ? 'is-primary' : ''}`}
+                  style={{ height: 42, padding: '0 14px', fontSize: 14, justifyContent: 'space-between' }}
+                  onClick={() => {
+                    setCountry(c.code);
+                    setRegionOpen(false);
+                  }}
+                >
+                  <span>{c.name}</span>
+                  <span style={{ opacity: 0.7, fontSize: 12 }}>{c.code}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exit Confirmation Popup ("¿Seguro que quieres salir de la GUIA TV?") */}
       {confirmExitOpen && (

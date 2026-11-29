@@ -56,7 +56,7 @@ export function VideoPlayerModal({
 
   const sources = playback?.sources ?? [];
   const defaultTvIndex = startFullscreen
-    ? Math.max(0, sources.findIndex((s) => s.id === 'vidlink-server'))
+    ? Math.max(0, sources.findIndex((s) => s.id === 'vidcore-server'))
     : 0;
   const [userSourceIndex, setUserSourceIndex] = useState<number | null>(null);
   const activeSourceIndex = userSourceIndex ?? defaultTvIndex;
@@ -455,7 +455,6 @@ export function VideoPlayerModal({
               src={activeSource.url}
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
               referrerPolicy="no-referrer"
               allowFullScreen

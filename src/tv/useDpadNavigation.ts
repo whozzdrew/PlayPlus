@@ -68,7 +68,12 @@ function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
       return auto ?? stageCandidates[0];
     }
   }
-  const candidates = all.filter((el) => el !== current);
+  const inRail = Boolean(current.closest('.tv-rail'));
+  const candidates = all.filter((el) => {
+    if (el === current) return false;
+    if (!inRail && (dir === 'up' || dir === 'down') && el.closest('.tv-rail')) return false;
+    return true;
+  });
   if (!candidates.length) return null;
 
   const cur = current.getBoundingClientRect();

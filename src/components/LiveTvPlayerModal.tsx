@@ -1,6 +1,6 @@
 import Hls from 'hls.js';
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LiveChannel } from '@/lib/liveTv';
 import { ArrowLeftIcon, CloseIcon, FullscreenIcon, VolumeIcon } from './Icons';
 
@@ -16,11 +16,34 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(false);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [hudVisible, setHudVisible] = useState(true);
+  const hudTimerRef = useRef<number | null>(null);
+
+  const bumpHud = useCallback(() => {
+    setHudVisible(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
+  }, []);
+
+  useEffect(() => {
+    bumpHud();
+    const wake = () => bumpHud();
+    window.addEventListener('keydown', wake, true);
+    window.addEventListener('mousemove', wake);
+    window.addEventListener('pointerdown', wake);
+    return () => {
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      window.removeEventListener('keydown', wake, true);
+      window.removeEventListener('mousemove', wake);
+      window.removeEventListener('pointerdown', wake);
+    };
+  }, [bumpHud]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'Backspace') {
+      if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 4 || e.keyCode === 10009) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         onClose();
       } else if (e.key === 'f' || e.key === 'F') {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
@@ -30,14 +53,14 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
           videoRef.current.muted = !videoRef.current.muted;
           setMuted(videoRef.current.muted);
         }
-      } else if (e.key === 'ChannelUp' || (e.key === 'ArrowUp' && onPrev)) {
+      } else if (e.key === 'ChannelUp') {
         onPrev?.();
-      } else if (e.key === 'ChannelDown' || (e.key === 'ArrowDown' && onNext)) {
+      } else if (e.key === 'ChannelDown') {
         onNext?.();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose, onNext, onPrev]);
 
   useEffect(() => {
@@ -70,6 +93,13 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
     }
 
     return () => {
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore cleanup error
+      }
       if (hls) hls.destroy();
     };
   }, [channel.url]);
@@ -88,7 +118,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
   return (
     <motion.div
       ref={containerRef}
-      className="pp-modal-backdrop is-fullscreen"
+      className={`pp-modal-backdrop is-fullscreen ${!hudVisible ? 'is-hud-hidden' : ''}`}
       data-tv-scope="true"
       role="dialog"
       aria-modal="true"

@@ -171,25 +171,28 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
       ? 'https://iptv-org.github.io/iptv/languages/eng.m3u'
       : `https://iptv-org.github.io/iptv/countries/${encodeURIComponent(code)}.m3u`;
 
-  const [countryRes, sportsRes, moviesRes] = await Promise.allSettled([
+  const isSpanish = ['mx', 'es', 'ar', 'co', 'cl', 'pe'].includes(code);
+
+  const [countryRes, spaRes] = await Promise.allSettled([
     fetch(countryUrl, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : '')),
-    fetch('https://iptv-org.github.io/iptv/categories/sports.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
-      r.ok ? r.text() : '',
-    ),
-    fetch('https://iptv-org.github.io/iptv/categories/movies.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
-      r.ok ? r.text() : '',
-    ),
+    isSpanish
+      ? fetch('https://iptv-org.github.io/iptv/languages/spa.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
+          r.ok ? r.text() : '',
+        )
+      : Promise.resolve(''),
   ]);
 
   const rawCountry = countryRes.status === 'fulfilled' ? parseRawM3u(countryRes.value) : [];
-  const rawSports = sportsRes.status === 'fulfilled' ? parseRawM3u(sportsRes.value, 'Sports') : [];
-  const rawMovies = moviesRes.status === 'fulfilled' ? parseRawM3u(moviesRes.value, 'Movies') : [];
+  const rawSpaSportsMovies =
+    spaRes.status === 'fulfilled' && spaRes.value
+      ? parseRawM3u(spaRes.value).filter((c) => c.category === 'Sports' || c.category === 'Movies').slice(0, 45)
+      : [];
 
   const seenUrls = new Set<string>();
   const seenNames = new Set<string>();
   const merged: Omit<LiveChannel, 'number' | 'status'>[] = [];
 
-  for (const ch of [...rawCountry, ...rawSports.slice(0, 80), ...rawMovies.slice(0, 60)]) {
+  for (const ch of [...rawCountry, ...rawSpaSportsMovies]) {
     const normName = ch.name.toLowerCase();
     if (seenUrls.has(ch.url) || seenNames.has(normName)) continue;
     seenUrls.add(ch.url);
