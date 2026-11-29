@@ -35,6 +35,7 @@ async fn http_get_text(url: String) -> Result<String, String> {
         "https://iptv-org.github.io/",
         "https://i.mjh.nz/",
         "https://raw.githubusercontent.com/",
+        "https://unlimplay.com/",
     ];
     if !allowed.iter().any(|prefix| url.starts_with(prefix)) {
         return Err("URL host not allowed".to_string());

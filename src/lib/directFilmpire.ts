@@ -200,6 +200,25 @@ export const directFilmpire = {
         window.location.hostname === '127.0.0.1' ||
         window.location.protocol === 'capacitor:' ||
         window.location.protocol === 'tauri:');
+
+    const fetchHtml = async (url: string): Promise<string> => {
+      const tauriInvoke = getTauriInvoke();
+      if (tauriInvoke) {
+        return await tauriInvoke<string>('http_get_text', { url });
+      }
+      const res = await CapacitorHttp.get({
+        url,
+        headers: {
+          Accept: 'text/html,application/xhtml+xml,*/*',
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 13; AppleWebKit/537.36) Chrome/120.0.0.0 Safari/537.36',
+        },
+        connectTimeout: 8000,
+        readTimeout: 8000,
+      });
+      if (res.status < 200 || res.status >= 300) return '';
+      return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    };
+
     const allSources = await bingeAndEmbedApiProvider.resolve({
       type,
       id,
@@ -208,6 +227,7 @@ export const directFilmpire = {
       episode: opts.episode ?? 1,
       region: opts.region ?? 'US',
       preferences: opts.preferences,
+      fetchHtml,
     });
     const sources = isLocalOrigin ? allSources.filter((s) => s.providerId !== 'facilitoplay') : allSources;
     return { available: sources.length > 0, sources, trailer: null };

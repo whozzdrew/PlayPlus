@@ -28,6 +28,7 @@ export interface PlaybackRequest {
   episode: number;
   region: string;
   preferences?: Partial<UserPlaybackPreferences>;
+  fetchHtml?: (url: string) => Promise<string>;
 }
 
 export interface PlaybackProvider {

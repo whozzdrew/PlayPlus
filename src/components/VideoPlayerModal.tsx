@@ -469,6 +469,7 @@ export function VideoPlayerModal({
     if (!activeSource || activeSource.kind === 'embed' || !videoRef.current) return;
     const video = videoRef.current;
     let hls: Hls | null = null;
+    let settled = false;
 
     const disableSubtitles = () => {
       for (let i = 0; i < video.textTracks.length; i++) {
@@ -476,7 +477,12 @@ export function VideoPlayerModal({
       }
     };
 
+    const markReady = () => {
+      settled = true;
+    };
+
     const seekIfNeeded = () => {
+      settled = true;
       disableSubtitles();
       if (resumeAtSeconds > 5 && Number.isFinite(video.duration) && resumeAtSeconds < video.duration - 10) {
         video.currentTime = resumeAtSeconds;
@@ -484,13 +490,23 @@ export function VideoPlayerModal({
       video.play().catch(() => undefined);
     };
 
+    const watchdog = window.setTimeout(() => {
+      if (!settled && video.readyState < 2) {
+        handleSourceFailure();
+      }
+    }, 12000);
+
+    video.addEventListener('playing', markReady, { once: true });
+
     if (activeSource.kind === 'hls') {
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = activeSource.url;
-        video.addEventListener('loadedmetadata', seekIfNeeded, { once: true });
-        video.addEventListener('error', handleSourceFailure, { once: true });
-      } else if (Hls.isSupported()) {
-        hls = new Hls({ enableWorker: true });
+      if (Hls.isSupported()) {
+        hls = new Hls({
+          enableWorker: true,
+          manifestLoadingTimeOut: 7000,
+          manifestLoadingMaxRetry: 1,
+          levelLoadingTimeOut: 7000,
+          fragLoadingTimeOut: 10000,
+        });
         hls.subtitleDisplay = false;
         hls.loadSource(activeSource.url);
         hls.attachMedia(video);
@@ -499,8 +515,15 @@ export function VideoPlayerModal({
           seekIfNeeded();
         });
         hls.on(Hls.Events.ERROR, (_e, data) => {
-          if (data.fatal) handleSourceFailure();
+          if (data.fatal) {
+            settled = true;
+            handleSourceFailure();
+          }
         });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = activeSource.url;
+        video.addEventListener('loadedmetadata', seekIfNeeded, { once: true });
+        video.addEventListener('error', handleSourceFailure, { once: true });
       } else {
         handleSourceFailure();
       }
@@ -511,6 +534,8 @@ export function VideoPlayerModal({
     }
 
     return () => {
+      window.clearTimeout(watchdog);
+      video.removeEventListener('playing', markReady);
       if (video.duration > 0 && video.currentTime > 5) {
         persistProgress(video.currentTime, video.duration);
       }
