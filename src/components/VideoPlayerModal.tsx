@@ -81,16 +81,18 @@ export function VideoPlayerModal({
     });
   };
 
+  const shouldKeepHudPinned = settingsOpen || (activeSource?.kind === 'embed' && !embedFocused);
+
   const bumpHud = useCallback(() => {
     setHudVisible(true);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
-    if (isFullscreen && startFullscreen) {
-      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
+    if (isFullscreen && startFullscreen && !shouldKeepHudPinned) {
+      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 4000);
     }
-  }, [isFullscreen, startFullscreen]);
+  }, [isFullscreen, shouldKeepHudPinned, startFullscreen]);
 
   useEffect(() => {
-    if (!isFullscreen || !startFullscreen) {
+    if (!isFullscreen || !startFullscreen || shouldKeepHudPinned) {
       setHudVisible(true);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       return;
@@ -106,7 +108,7 @@ export function VideoPlayerModal({
       window.removeEventListener('mousemove', wake);
       window.removeEventListener('pointerdown', wake);
     };
-  }, [bumpHud, isFullscreen, startFullscreen]);
+  }, [bumpHud, isFullscreen, shouldKeepHudPinned, startFullscreen]);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -304,8 +306,25 @@ export function VideoPlayerModal({
   const returnToControls = useCallback(() => {
     setNativeEmbedMode(false);
     setEmbedFocused(false);
-    const btn = containerRef.current?.querySelector<HTMLElement>('[data-tv-autofocus="true"], [data-tv-focus="true"]');
-    btn?.focus({ preventScroll: true });
+    setHudVisible(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    window.requestAnimationFrame(() => {
+      const btn =
+        containerRef.current?.querySelector<HTMLElement>('[data-tv-key="player-resume-embed"]') ??
+        containerRef.current?.querySelector<HTMLElement>('.pp-player-header [data-tv-focus="true"]') ??
+        containerRef.current?.querySelector<HTMLElement>('[data-tv-autofocus="true"], [data-tv-focus="true"]');
+      btn?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const closeSettingsAndRefocus = useCallback(() => {
+    setSettingsOpen(false);
+    window.requestAnimationFrame(() => {
+      const btn =
+        containerRef.current?.querySelector<HTMLElement>('[data-tv-key="player-settings-btn"]') ??
+        containerRef.current?.querySelector<HTMLElement>('.pp-player-header [data-tv-focus="true"]');
+      btn?.focus({ preventScroll: true });
+    });
   }, []);
 
   useEffect(() => {
@@ -326,9 +345,24 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 4 || e.keyCode === 10009) {
+      const kc = e.keyCode;
+      if (e.key === 'ContextMenu' || kc === 82 || kc === 93) {
         e.preventDefault();
         e.stopImmediatePropagation();
+        setNativeEmbedMode(false);
+        setEmbedFocused(false);
+        setHudVisible(true);
+        setSettingsOpen((o) => !o);
+        return;
+      }
+
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || kc === 4 || kc === 10009) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (settingsOpen) {
+          closeSettingsAndRefocus();
+          return;
+        }
         if (document.activeElement?.tagName === 'IFRAME' || embedFocused) {
           returnToControls();
           return;
@@ -337,29 +371,65 @@ export function VideoPlayerModal({
         else onClose();
         return;
       }
-      if (!videoRef.current || activeSource?.kind === 'embed') return;
-      if (e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'PlayPause' || e.keyCode === 85 || e.keyCode === 179) {
+
+      if (!settingsOpen && isFullscreen && activeSource?.kind === 'embed' && !embedFocused) {
+        if (e.key === 'ArrowDown' || kc === 20) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          focusEmbed();
+          setHudVisible(false);
+          return;
+        }
+      }
+
+      if (activeSource?.kind === 'embed') {
+        if (e.key === 'MediaPlayPause' || e.key === 'PlayPause' || kc === 85 || kc === 179) {
+          e.preventDefault();
+          const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
+          bridge?.tapCenter?.();
+          try {
+            iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ source: 'bingeapi_host', command: 'toggle' }), '*');
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+
+      if (!videoRef.current) return;
+      if (e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'PlayPause' || kc === 85 || kc === 179) {
         e.preventDefault();
         if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
         else videoRef.current.pause();
-      } else if (e.key === 'MediaPlay' || e.keyCode === 126) {
+      } else if (e.key === 'MediaPlay' || kc === 126) {
         videoRef.current.play().catch(() => undefined);
-      } else if (e.key === 'MediaPause' || e.keyCode === 127) {
+      } else if (e.key === 'MediaPause' || kc === 127) {
         videoRef.current.pause();
       } else if (e.key === 'f' || e.key === 'F') {
         toggleFullscreen();
       } else if (e.key === 'm' || e.key === 'M') {
         videoRef.current.muted = !videoRef.current.muted;
         setMuted(videoRef.current.muted);
-      } else if (e.key === 'MediaFastForward' || e.keyCode === 90) {
+      } else if (e.key === 'MediaFastForward' || kc === 90) {
         videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
-      } else if (e.key === 'MediaRewind' || e.keyCode === 89) {
+      } else if (e.key === 'MediaRewind' || kc === 89) {
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [activeSource?.kind, embedFocused, isFullscreen, onClose, returnToControls, startFullscreen, toggleFullscreen]);
+  }, [
+    activeSource?.kind,
+    closeSettingsAndRefocus,
+    embedFocused,
+    focusEmbed,
+    isFullscreen,
+    onClose,
+    returnToControls,
+    settingsOpen,
+    startFullscreen,
+    toggleFullscreen,
+  ]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind === 'embed' || !videoRef.current) return;
@@ -467,7 +537,7 @@ export function VideoPlayerModal({
       <header className="pp-player-header">
         <button
           type="button"
-          data-tv-focus={startFullscreen ? undefined : 'true'}
+          data-tv-focus="true"
           className="pp-icon-btn"
           onClick={onClose}
           aria-label={copy.actions.close}
@@ -484,6 +554,24 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
+        {isFullscreen && activeSource?.kind === 'embed' && !embedFocused && (
+          <button
+            type="button"
+            data-tv-focus="true"
+            data-tv-autofocus="true"
+            data-tv-key="player-resume-embed"
+            className="pp-btn-primary pp-btn-sm"
+            style={{ height: 32, fontSize: 12 }}
+            onClick={() => {
+              focusEmbed();
+              setHudVisible(false);
+            }}
+            title={lang === 'es' ? 'Volver a controlar el video (o presiona Abajo)' : 'Return to video controls (or press Down)'}
+          >
+            <PlayIcon style={{ width: 13, height: 13 }} />
+            <span>{lang === 'es' ? 'Video' : 'Video'}</span>
+          </button>
+        )}
         {sources.length > 0 && (
           <>
             <button
@@ -535,26 +623,29 @@ export function VideoPlayerModal({
         <button
           type="button"
           data-tv-focus="true"
+          data-tv-key="player-settings-btn"
           className="pp-icon-btn"
           onClick={() => setSettingsOpen((o) => !o)}
           aria-label={lang === 'es' ? 'Audio y configuración' : 'Audio & Settings'}
-          title={lang === 'es' ? 'Audio, subtítulos y servidores' : 'Audio, subtitles & servers'}
+          title={lang === 'es' ? 'Audio y subtítulos' : 'Audio & subtitles'}
         >
           <SettingsIcon />
         </button>
+        {!startFullscreen && (
+          <button
+            type="button"
+            data-tv-focus="true"
+            className="pp-icon-btn"
+            onClick={toggleFullscreen}
+            aria-label="Fullscreen"
+            title={lang === 'es' ? 'Pantalla completa' : 'Fullscreen'}
+          >
+            <FullscreenIcon />
+          </button>
+        )}
         <button
           type="button"
           data-tv-focus="true"
-          className="pp-icon-btn"
-          onClick={toggleFullscreen}
-          aria-label="Fullscreen"
-          title={lang === 'es' ? 'Pantalla completa' : 'Fullscreen'}
-        >
-          <FullscreenIcon />
-        </button>
-        <button
-          type="button"
-          data-tv-focus={startFullscreen ? undefined : 'true'}
           className="pp-icon-btn"
           onClick={onClose}
           aria-label={copy.actions.close}
@@ -657,6 +748,7 @@ export function VideoPlayerModal({
               >
                 <input
                   type="range"
+                  data-tv-focus="true"
                   min={0}
                   max={duration || 100}
                   value={currentTime}
@@ -664,6 +756,17 @@ export function VideoPlayerModal({
                     const t = Number(e.target.value);
                     if (videoRef.current) videoRef.current.currentTime = t;
                     setCurrentTime(t);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft' || e.keyCode === 21) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      seekBy(-10);
+                    } else if (e.key === 'ArrowRight' || e.keyCode === 22) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      seekBy(10);
+                    }
                   }}
                   aria-label="Seek"
                   style={{ width: '100%', accentColor: '#ffffff', cursor: 'pointer' }}
@@ -828,7 +931,7 @@ export function VideoPlayerModal({
         </div>
       )}
 
-      {/* Apple TV-Inspired Audio, Subtitles, Quality & Server Settings Menu */}
+      {/* Apple TV-Inspired Audio, Subtitles & Quality Settings Menu */}
       {settingsOpen && (
         <div
           data-tv-scope="true"
@@ -843,7 +946,7 @@ export function VideoPlayerModal({
             justifyContent: 'center',
             padding: 20,
           }}
-          onClick={() => setSettingsOpen(false)}
+          onClick={closeSettingsAndRefocus}
         >
           <div
             style={{
@@ -864,14 +967,13 @@ export function VideoPlayerModal({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: 14 }}>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-                {lang === 'es' ? 'Audio, Subtítulos y Servidor' : 'Audio, Subtitles & Server'}
+                {lang === 'es' ? 'Audio, Subtítulos y Calidad' : 'Audio, Subtitles & Quality'}
               </h3>
               <button
                 type="button"
                 data-tv-focus="true"
-                data-tv-autofocus="true"
                 className="pp-icon-btn"
-                onClick={() => setSettingsOpen(false)}
+                onClick={closeSettingsAndRefocus}
                 aria-label={copy.actions.close}
               >
                 <CloseIcon />
@@ -891,13 +993,14 @@ export function VideoPlayerModal({
                   ]
                 )
                   .filter((opt) => sources.some((s) => s.audioLanguage === opt.code))
-                  .map((opt) => {
+                  .map((opt, idx) => {
                     const isSelected = activeSource?.audioLanguage === opt.code;
                     return (
                       <button
                         key={opt.code}
                         type="button"
                         data-tv-focus="true"
+                        data-tv-autofocus={isSelected || idx === 0 ? 'true' : undefined}
                         className={`pp-server-pill ${isSelected ? 'is-active' : ''}`}
                         onClick={() => {
                           const matchIdx = sources.findIndex((s) => s.audioLanguage === opt.code);
@@ -910,7 +1013,7 @@ export function VideoPlayerModal({
                             setFailoverNotice(null);
                           }
                           updatePrefs({ preferredAudio: opt.code });
-                          setSettingsOpen(false);
+                          closeSettingsAndRefocus();
                         }}
                       >
                         {isSelected && '✓ '}
@@ -949,7 +1052,7 @@ export function VideoPlayerModal({
                             t.mode = sub.code !== 'off' && t.language.startsWith(sub.code) ? 'showing' : 'disabled';
                           }
                         }
-                        setSettingsOpen(false);
+                        closeSettingsAndRefocus();
                       }}
                     >
                       {isSelected && '✓ '}
@@ -976,7 +1079,7 @@ export function VideoPlayerModal({
                       className={`pp-server-pill ${isSelected ? 'is-active' : ''}`}
                       onClick={() => {
                         updatePrefs({ preferredQuality: q });
-                        setSettingsOpen(false);
+                        closeSettingsAndRefocus();
                       }}
                     >
                       {isSelected && '✓ '}

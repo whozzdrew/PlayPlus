@@ -1,4 +1,4 @@
-import type { MediaDetail, MediaSummary, MediaType } from '@shared/types';
+import type { MediaDetail, MediaSummary, MediaType, UserPlaybackPreferences } from '@shared/types';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
@@ -18,7 +18,7 @@ import {
 } from '@/components/Icons';
 import { GuiaTvView } from '@/components/GuiaTvView';
 import { VideoPlayerModal } from '@/components/VideoPlayerModal';
-import { api } from '@/lib/api';
+import { api, getStoredPlaybackPrefs } from '@/lib/api';
 import { backdropUrl, formatRuntime, posterUrl } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { entryToSummary, useLibrary } from '@/state/useLibrary';
@@ -54,6 +54,19 @@ export function TvApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [libraryTab, setLibraryTab] = useState<'watchlist' | 'favorites' | 'history'>('watchlist');
+  const [tvPrefs, setTvPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
+
+  const updateTvPrefs = (patch: Partial<UserPlaybackPreferences>) => {
+    setTvPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('playplus.playback_prefs', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const handleBack = useCallback(() => {
     if (playerTarget) {
@@ -656,6 +669,40 @@ export function TvApp() {
               </span>
               <span>{lang === 'es' ? 'Español' : 'English'}</span>
             </button>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="tv-btn"
+              style={{ justifyContent: 'space-between' }}
+              onClick={() =>
+                updateTvPrefs({
+                  preferredAudio: tvPrefs.preferredAudio === 'en' ? 'es-419' : 'en',
+                })
+              }
+            >
+              <span>{lang === 'es' ? 'Audio de reproducción predeterminado' : 'Default Playback Audio'}</span>
+              <span>{tvPrefs.preferredAudio === 'en' ? 'Inglés / Original' : 'Español'}</span>
+            </button>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="tv-btn"
+              style={{ justifyContent: 'space-between' }}
+              onClick={() => {
+                const order = ['es', 'en', 'off'];
+                const next = order[(order.indexOf(tvPrefs.preferredSubtitles) + 1) % order.length];
+                updateTvPrefs({ preferredSubtitles: next });
+              }}
+            >
+              <span>{lang === 'es' ? 'Subtítulos predeterminados' : 'Default Subtitles'}</span>
+              <span>
+                {tvPrefs.preferredSubtitles === 'es'
+                  ? 'Español'
+                  : tvPrefs.preferredSubtitles === 'en'
+                    ? 'English'
+                    : 'Off'}
+              </span>
+            </button>
             {import.meta.env.VITE_TV_ONLY !== 'true' && (
               <button
                 type="button"
@@ -675,6 +722,7 @@ export function TvApp() {
       {/* Fullscreen TV Player */}
       {playerTarget && (
         <VideoPlayerModal
+          key={`${playerTarget.detail.type}-${playerTarget.detail.id}-${playerTarget.season}-${playerTarget.episode}`}
           media={playerTarget.detail}
           playback={playbackQuery.data}
           loading={playbackQuery.isLoading}
@@ -682,6 +730,53 @@ export function TvApp() {
           episode={playerTarget.episode}
           episodeTitle={playerTarget.episodeTitle}
           stillPath={playerTarget.stillPath}
+          startAtSeconds={(() => {
+            const saved = progress.find(
+              (p) =>
+                p.media_type === playerTarget.detail.type &&
+                p.media_id === playerTarget.detail.id &&
+                (playerTarget.detail.type === 'movie' ||
+                  (p.season === playerTarget.season && p.episode === playerTarget.episode)) &&
+                !p.completed,
+            );
+            return saved?.position_seconds ?? 0;
+          })()}
+          onNextEpisode={
+            playerTarget.detail.type === 'tv'
+              ? async () => {
+                  try {
+                    const curSeason = await api.season(playerTarget.detail.id, playerTarget.season);
+                    const nextEp = curSeason.episodes.find((e) => e.episodeNumber === playerTarget.episode + 1);
+                    if (nextEp) {
+                      setPlayerTarget({
+                        detail: playerTarget.detail,
+                        season: nextEp.seasonNumber,
+                        episode: nextEp.episodeNumber,
+                        episodeTitle: nextEp.name,
+                        stillPath: nextEp.stillPath,
+                      });
+                      return;
+                    }
+                    const nextSeasonMeta = playerTarget.detail.seasons.find(
+                      (s) => s.seasonNumber === playerTarget.season + 1,
+                    );
+                    if (nextSeasonMeta) {
+                      const nextSeasonData = await api.season(playerTarget.detail.id, nextSeasonMeta.seasonNumber);
+                      const firstEp = nextSeasonData.episodes[0];
+                      setPlayerTarget({
+                        detail: playerTarget.detail,
+                        season: nextSeasonMeta.seasonNumber,
+                        episode: firstEp?.episodeNumber ?? 1,
+                        episodeTitle: firstEp?.name ?? null,
+                        stillPath: firstEp?.stillPath ?? null,
+                      });
+                    }
+                  } catch {
+                    // ignore if at final episode
+                  }
+                }
+              : undefined
+          }
           startFullscreen
           onClose={() => setPlayerTarget(null)}
         />

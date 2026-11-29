@@ -14,11 +14,17 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private volatile boolean embedMode = false;
+    private volatile boolean tvNavigation = false;
 
     public class TvBridge {
         @JavascriptInterface
         public void setEmbedMode(boolean active) {
             embedMode = active;
+        }
+
+        @JavascriptInterface
+        public void setTvNavigation(boolean active) {
+            tvNavigation = active;
         }
 
         @JavascriptInterface
@@ -41,6 +47,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean isTvMode() {
+        if (tvNavigation) return true;
         UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
         return uiModeManager != null
             && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -77,6 +84,11 @@ public class MainActivity extends BridgeActivity {
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
                         embedMode = false;
                         emitKey(webView, "Escape", 27);
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_MENU) {
+                        embedMode = false;
+                        emitKey(webView, "ContextMenu", 93);
                         return true;
                     }
                     // When controlling an embedded player iframe, pass D-pad, OK, and media keys directly to WebView

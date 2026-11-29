@@ -2,7 +2,7 @@ import Hls from 'hls.js';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LiveChannel } from '@/lib/liveTv';
-import { ArrowLeftIcon, CloseIcon, FullscreenIcon, VolumeIcon } from './Icons';
+import { ArrowLeftIcon, CloseIcon, FullscreenIcon, PauseIcon, PlayIcon, VolumeIcon } from './Icons';
 
 interface LiveTvPlayerModalProps {
   channel: LiveChannel;
@@ -15,6 +15,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(false);
+  const [playing, setPlaying] = useState(true);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<number | null>(null);
@@ -22,7 +23,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
   const bumpHud = useCallback(() => {
     setHudVisible(true);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
-    hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
+    hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 4000);
   }, []);
 
   useEffect(() => {
@@ -39,12 +40,26 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
     };
   }, [bumpHud]);
 
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().catch(() => undefined);
+    } else {
+      v.pause();
+    }
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 4 || e.keyCode === 10009) {
+      const kc = e.keyCode;
+      if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'GoBack' || e.key === 'BrowserBack' || kc === 4 || kc === 10009) {
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose();
+      } else if (e.key === ' ' || e.key === 'MediaPlayPause' || e.key === 'PlayPause' || kc === 85 || kc === 179) {
+        e.preventDefault();
+        togglePlay();
       } else if (e.key === 'f' || e.key === 'F') {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
         else containerRef.current?.requestFullscreen().catch(() => undefined);
@@ -61,7 +76,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, onNext, onPrev]);
+  }, [onClose, onNext, onPrev, togglePlay]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -118,7 +133,7 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
   return (
     <motion.div
       ref={containerRef}
-      className={`pp-modal-backdrop is-fullscreen ${!hudVisible ? 'is-hud-hidden' : ''}`}
+      className={`pp-modal-backdrop is-fullscreen ${!hudVisible && status !== 'error' ? 'is-hud-hidden' : ''}`}
       data-tv-scope="true"
       role="dialog"
       aria-modal="true"
@@ -177,6 +192,9 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
               Next
             </button>
           )}
+          <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={togglePlay} aria-label="Play or pause">
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
           <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={toggleMute} aria-label="Mute">
             <VolumeIcon muted={muted} />
           </button>
@@ -194,8 +212,10 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
           ref={videoRef}
           playsInline
           autoPlay
-          controls
-          style={{ width: '100%', height: '100%', background: '#000' }}
+          onClick={togglePlay}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          style={{ width: '100%', height: '100%', background: '#000', cursor: 'pointer' }}
         />
 
         {status === 'loading' && (
@@ -234,11 +254,17 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
             <div style={{ fontSize: 17, fontWeight: 700 }}>Channel stream temporarily offline</div>
             <div style={{ display: 'flex', gap: 10 }}>
               {onNext && (
-                <button type="button" className="pp-btn-primary pp-btn-sm" onClick={onNext}>
+                <button type="button" data-tv-focus="true" data-tv-autofocus="true" className="pp-btn-primary pp-btn-sm" onClick={onNext}>
                   Next Channel
                 </button>
               )}
-              <button type="button" className="pp-btn-secondary pp-btn-sm" onClick={onClose}>
+              <button
+                type="button"
+                data-tv-focus="true"
+                data-tv-autofocus={!onNext ? 'true' : undefined}
+                className="pp-btn-secondary pp-btn-sm"
+                onClick={onClose}
+              >
                 Back to Channels
               </button>
             </div>
