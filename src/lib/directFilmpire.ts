@@ -194,13 +194,6 @@ export const directFilmpire = {
     id: number,
     opts: { season?: number; episode?: number; region?: string; imdbId?: string | null; preferences?: Record<string, unknown> } = {},
   ): Promise<PlaybackResponse> {
-    const isLocalOrigin =
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1' ||
-        window.location.protocol === 'capacitor:' ||
-        window.location.protocol === 'tauri:');
-
     const fetchHtml = async (url: string): Promise<string> => {
       const tauriInvoke = getTauriInvoke();
       if (tauriInvoke) {
@@ -219,7 +212,7 @@ export const directFilmpire = {
       return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
     };
 
-    const allSources = await bingeAndEmbedApiProvider.resolve({
+    const sources = await bingeAndEmbedApiProvider.resolve({
       type,
       id,
       imdbId: opts.imdbId ?? null,
@@ -229,7 +222,6 @@ export const directFilmpire = {
       preferences: opts.preferences,
       fetchHtml,
     });
-    const sources = isLocalOrigin ? allSources.filter((s) => s.providerId !== 'facilitoplay') : allSources;
     return { available: sources.length > 0, sources, trailer: null };
   },
 };

@@ -83,7 +83,7 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
     integrationType: 'iframe',
     documentationUrl: 'https://facilitoplay.com/documentacion',
     authorizationStatus: 'verified',
-    priority: 100,
+    priority: 165,
     lastHealthCheck: null,
     failedRequests: 0,
     capabilities: {
@@ -105,7 +105,7 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
     integrationType: 'hybrid',
     documentationUrl: 'https://unlimplay.com/',
     authorizationStatus: 'verified',
-    priority: 110,
+    priority: 100,
     lastHealthCheck: null,
     failedRequests: 0,
     capabilities: {

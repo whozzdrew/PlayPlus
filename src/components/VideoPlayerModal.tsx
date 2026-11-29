@@ -265,7 +265,7 @@ export function VideoPlayerModal({
       if (!facilitoReadyRef.current) {
         handleSourceFailure();
       }
-    }, 5500);
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [activeSource?.id, activeSource?.providerId, handleSourceFailure, hasPermanentError, isRetrying]);
 
