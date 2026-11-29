@@ -5,11 +5,21 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private volatile boolean embedMode = false;
+
+    public class TvBridge {
+        @JavascriptInterface
+        public void setEmbedMode(boolean active) {
+            embedMode = active;
+        }
+    }
+
     private boolean isTvMode() {
         UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
         return uiModeManager != null
@@ -25,6 +35,7 @@ public class MainActivity extends BridgeActivity {
             settings.setSupportMultipleWindows(false);
             settings.setJavaScriptCanOpenWindowsAutomatically(false);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            webView.addJavascriptInterface(new TvBridge(), "PlayPlusNative");
         }
     }
 
@@ -43,17 +54,21 @@ public class MainActivity extends BridgeActivity {
 
             if (webView != null) {
                 if (isTvMode()) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { emitKey(webView, "ArrowUp", 38); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { emitKey(webView, "ArrowDown", 40); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { emitKey(webView, "ArrowLeft", 37); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { emitKey(webView, "ArrowRight", 39); return true; }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-                        emitKey(webView, "Enter", 13);
-                        return true;
-                    }
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
+                        embedMode = false;
                         emitKey(webView, "Escape", 27);
                         return true;
+                    }
+                    // When controlling an embedded player iframe, pass D-pad & OK directly to WebView
+                    if (!embedMode) {
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { emitKey(webView, "ArrowUp", 38); return true; }
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { emitKey(webView, "ArrowDown", 40); return true; }
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { emitKey(webView, "ArrowLeft", 37); return true; }
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) { emitKey(webView, "ArrowRight", 39); return true; }
+                        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                            emitKey(webView, "Enter", 13);
+                            return true;
+                        }
                     }
                 }
                 if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {

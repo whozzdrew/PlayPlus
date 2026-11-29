@@ -199,6 +199,11 @@ export function VideoPlayerModal({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const setNativeEmbedMode = (active: boolean) => {
+    const bridge = (window as unknown as { PlayPlusNative?: { setEmbedMode?: (a: boolean) => void } }).PlayPlusNative;
+    bridge?.setEmbedMode?.(active);
+  };
+
   const focusEmbed = useCallback(() => {
     const frame = iframeRef.current;
     if (!frame) return;
@@ -208,19 +213,28 @@ export function VideoPlayerModal({
     } catch {
       // cross-origin: focusing the element is enough
     }
+    setNativeEmbedMode(true);
     setEmbedFocused(true);
   }, []);
 
   const returnToControls = useCallback(() => {
+    setNativeEmbedMode(false);
     setEmbedFocused(false);
     const btn = containerRef.current?.querySelector<HTMLElement>('[data-tv-autofocus="true"], [data-tv-focus="true"]');
     btn?.focus({ preventScroll: true });
   }, []);
 
+  useEffect(() => {
+    return () => setNativeEmbedMode(false);
+  }, []);
+
   // When focus leaves the iframe by any means, drop the "controlling player" state
   useEffect(() => {
     const onFocusIn = () => {
-      if (document.activeElement?.tagName !== 'IFRAME') setEmbedFocused(false);
+      if (document.activeElement?.tagName !== 'IFRAME') {
+        setNativeEmbedMode(false);
+        setEmbedFocused(false);
+      }
     };
     document.addEventListener('focusin', onFocusIn);
     return () => document.removeEventListener('focusin', onFocusIn);
@@ -367,7 +381,13 @@ export function VideoPlayerModal({
     >
       {/* Top Bar */}
       <header className="pp-player-header">
-        <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
+        <button
+          type="button"
+          data-tv-focus={startFullscreen ? undefined : 'true'}
+          className="pp-icon-btn"
+          onClick={onClose}
+          aria-label={copy.actions.close}
+        >
           <ArrowLeftIcon />
         </button>
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -402,7 +422,13 @@ export function VideoPlayerModal({
         >
           <FullscreenIcon />
         </button>
-        <button type="button" data-tv-focus="true" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
+        <button
+          type="button"
+          data-tv-focus={startFullscreen ? undefined : 'true'}
+          className="pp-icon-btn"
+          onClick={onClose}
+          aria-label={copy.actions.close}
+        >
           <CloseIcon />
         </button>
       </header>

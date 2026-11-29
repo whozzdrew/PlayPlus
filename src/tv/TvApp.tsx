@@ -606,7 +606,7 @@ export function TvApp() {
                     {searchQuery || <span style={{ color: 'var(--text-muted)', fontSize: 19 }}>{copy.search.placeholder}</span>}
                   </h1>
                   <div className="tv-search-grid">
-                    {searchItems.map((m) => renderCard(m, false, undefined, 'search'))}
+                    {searchItems.map((m) => renderCard(m, true, undefined, 'search'))}
                   </div>
                 </div>
               </div>
