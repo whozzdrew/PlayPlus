@@ -315,7 +315,6 @@ export function VideoPlayerModal({
               src={activeSource.url}
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
               referrerPolicy="no-referrer"
               allowFullScreen

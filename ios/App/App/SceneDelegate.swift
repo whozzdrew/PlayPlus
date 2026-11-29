@@ -25,6 +25,7 @@ class PlayPlusViewController: CAPBridgeViewController {
         let userScript = WKUserScript(source: blockScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         webView.configuration.userContentController.addUserScript(userScript)
         webView.uiDelegate = self
+        webView.navigationDelegate = self
     }
 }
 
@@ -37,6 +38,45 @@ extension PlayPlusViewController: WKUIDelegate {
     ) -> WKWebView? {
         // Never allow popups or external Safari/App Store launches from embeds
         return nil
+    }
+}
+
+extension PlayPlusViewController: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+
+        let scheme = (url.scheme ?? "").lowercased()
+        let host = (url.host ?? "").lowercased()
+
+        // Always block App Store, deep-link, and ad-scheme redirects
+        if scheme == "itms" || scheme == "itms-apps" || scheme == "itms-appss" || scheme == "intent" || scheme == "market" || host.contains("apps.apple.com") || host.contains("itunes.apple.com") {
+            decisionHandler(.cancel)
+            return
+        }
+
+        // Block popup requests (targetFrame == nil)
+        if navigationAction.targetFrame == nil {
+            decisionHandler(.cancel)
+            return
+        }
+
+        // Prevent third-party embeds from hijacking the main app frame
+        if navigationAction.targetFrame?.isMainFrame == true {
+            let isAppOrigin = scheme == "capacitor" || host == "localhost" || host == "127.0.0.1" || scheme == "about"
+            if !isAppOrigin {
+                decisionHandler(.cancel)
+                return
+            }
+        }
+
+        decisionHandler(.allow)
     }
 }
 
