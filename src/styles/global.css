@@ -17,8 +17,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
+  overflow-x: clip;
 }
 
 a {
@@ -271,8 +270,7 @@ img {
 
 @media (max-width: 900px) {
   .pp-shell {
-    height: 100dvh;
-    overflow: hidden;
+    min-height: 100dvh;
     flex-direction: column;
   }
   .pp-rail {
@@ -281,11 +279,8 @@ img {
   .pp-main {
     margin-left: 0;
     flex: 1;
-    height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 16px);
+    min-height: 0;
+    padding-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 24px);
   }
   .pp-topbar {
     left: 0;
