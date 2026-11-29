@@ -1223,10 +1223,9 @@ img {
   transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
-.epg-xview-row:hover,
 .epg-xview-row:focus {
   outline: none;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
   border-color: #ffffff;
   transform: scale(1.01);
 }

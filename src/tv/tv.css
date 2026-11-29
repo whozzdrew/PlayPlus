@@ -113,8 +113,7 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-.tv-nav-btn:focus,
-.tv-nav-btn:hover {
+.tv-nav-btn:focus {
   outline: none;
   color: #000000;
   background: #ffffff;
@@ -212,8 +211,7 @@
   color: #000000;
 }
 
-.tv-btn:focus,
-.tv-btn:hover {
+.tv-btn:focus {
   outline: none;
   background: #ffffff;
   color: #000000;
@@ -268,8 +266,7 @@
   object-fit: cover;
 }
 
-.tv-card:focus,
-.tv-card:hover {
+.tv-card:focus {
   outline: none;
   transform: scale(1.08);
   border-color: #ffffff;
@@ -358,8 +355,7 @@
   transition: all 120ms ease;
 }
 
-.tv-key:focus,
-.tv-key:hover {
+.tv-key:focus {
   outline: none;
   background: #ffffff;
   color: #000000;
@@ -390,8 +386,7 @@
   transition: all 120ms ease;
 }
 
-.tv-suggest-btn:focus,
-.tv-suggest-btn:hover {
+.tv-suggest-btn:focus {
   outline: none;
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
@@ -424,8 +419,7 @@
   transition: all 150ms ease;
 }
 
-.tv-ep-row:focus,
-.tv-ep-row:hover {
+.tv-ep-row:focus {
   outline: none;
   background: #1c1e26;
   border-color: #ffffff;

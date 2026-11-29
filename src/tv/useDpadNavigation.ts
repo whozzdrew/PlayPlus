@@ -40,7 +40,7 @@ function isInRoot(el: Element | null, root: ParentNode): el is HTMLElement {
 function focusEl(el: HTMLElement | null | undefined, scroll = true) {
   if (!el) return false;
   el.focus({ preventScroll: true });
-  if (scroll) el.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+  if (scroll) el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
   return document.activeElement === el;
 }
 
