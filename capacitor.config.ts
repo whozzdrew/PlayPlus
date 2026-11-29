@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
     contentInset: 'never',
     preferredContentMode: 'mobile',
     allowsLinkPreview: false,
-    scrollEnabled: false,
+    scrollEnabled: true,
   },
   android: {
     backgroundColor: '#000000',
