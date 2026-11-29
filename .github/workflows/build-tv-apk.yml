@@ -49,13 +49,13 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Build APK (Debug/Sideload-ready)
+      - name: Build APK (Sideload-ready Release)
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
           mkdir -p ../build/tv
-          cp app/build/outputs/apk/debug/app-debug.apk ../build/tv/PlayPlus-TV.apk
+          cp app/build/outputs/apk/release/app-release.apk ../build/tv/PlayPlus-TV.apk
           ls -lh ../build/tv/PlayPlus-TV.apk
 
       - name: Upload TV APK Artifact
