@@ -95,11 +95,35 @@ export const directFilmpire = {
     const html = await nativeGetText('/');
     const parsed = parseHome(html);
     const rows = ROW_ORDER.map((k) => parsed.rows.find((r) => r.key === k)).filter((r): r is FeedRow => Boolean(r));
+
+    // Automatically detect new movies/series added by Filmpire since last check
+    try {
+      const allItems = rows.flatMap((r) => r.items);
+      const rawKnown = localStorage.getItem('playplus:known_catalog_ids');
+      const known = new Set<string>(rawKnown ? (JSON.parse(rawKnown) as string[]) : []);
+      const fresh: MediaSummary[] = [];
+      const seenFresh = new Set<string>();
+      for (const item of allItems) {
+        const key = `${item.type}:${item.id}`;
+        if (known.size > 0 && !known.has(key) && !seenFresh.has(key)) {
+          seenFresh.add(key);
+          fresh.push(item);
+        }
+        known.add(key);
+      }
+      localStorage.setItem('playplus:known_catalog_ids', JSON.stringify([...known].slice(-500)));
+      if (fresh.length > 0) {
+        rows.splice(2, 0, { key: 'new_arrivals', type: 'mixed', items: fresh });
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     return {
       featured: pickFeatured(rows, parsed.hero),
       rows,
       source: 'filmpire-live',
-      syncedAt: null,
+      syncedAt: new Date().toISOString(),
     };
   },
 

@@ -23,6 +23,7 @@ export function HomePage() {
     queryKey: ['home'],
     queryFn: api.home,
     staleTime: 5 * 60 * 1000,
+    refetchInterval: 10 * 60 * 1000,
   });
 
   if (isLoading) {

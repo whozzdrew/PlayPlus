@@ -1,4 +1,7 @@
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { AppShell } from '@/components/AppShell';
 import { CatalogPage } from '@/pages/CatalogPage';
@@ -14,7 +17,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
     },
   },
 });
@@ -28,6 +31,20 @@ function isTvDevice(): boolean {
 
 export function App() {
   const tvAuto = isTvDevice();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listener = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        queryClient.invalidateQueries({ queryKey: ['home'] });
+        queryClient.invalidateQueries({ queryKey: ['browse'] });
+        queryClient.invalidateQueries({ queryKey: ['tv-browse'] });
+      }
+    });
+    return () => {
+      listener.then((h) => h.remove()).catch(() => undefined);
+    };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

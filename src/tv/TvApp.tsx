@@ -71,8 +71,13 @@ export function TvApp() {
   const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}`;
   useDpadNavigation(handleBack, routeKey);
 
-  // Data queries
-  const homeQuery = useQuery({ queryKey: ['home'], queryFn: api.home, staleTime: 5 * 60 * 1000 });
+  // Data queries (auto-sync with Filmpire every 10 minutes)
+  const homeQuery = useQuery({
+    queryKey: ['home'],
+    queryFn: api.home,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 10 * 60 * 1000,
+  });
   const moviesQuery = useInfiniteQuery({
     queryKey: ['tv-browse', 'movie'],
     enabled: tab === 'movies',
