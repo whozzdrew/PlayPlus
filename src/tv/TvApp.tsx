@@ -17,14 +17,16 @@ import {
   TvIcon,
 } from '@/components/Icons';
 import { VideoPlayerModal } from '@/components/VideoPlayerModal';
+import { LiveTvPlayerModal } from '@/components/LiveTvPlayerModal';
 import { api } from '@/lib/api';
+import { detectIpCountry, fetchLiveChannels, LIVE_COUNTRIES, type LiveChannel } from '@/lib/liveTv';
 import { backdropUrl, formatRuntime, posterUrl } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { entryToSummary, useLibrary } from '@/state/useLibrary';
 import './tv.css';
 import { useDpadNavigation } from './useDpadNavigation';
 
-type TvTab = 'home' | 'movies' | 'series' | 'search' | 'library' | 'settings';
+type TvTab = 'home' | 'movies' | 'series' | 'live' | 'search' | 'library' | 'settings';
 
 const KBD_KEYS = [
   'a', 'b', 'c', 'd', 'e', 'f',
@@ -53,8 +55,22 @@ export function TvApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [libraryTab, setLibraryTab] = useState<'watchlist' | 'favorites' | 'history'>('watchlist');
+  const [liveCountry, setLiveCountry] = useState<string>('US');
+  const [liveDetectedName, setLiveDetectedName] = useState<string | null>(null);
+  const [activeLiveChannel, setActiveLiveChannel] = useState<LiveChannel | null>(null);
+
+  useEffect(() => {
+    detectIpCountry().then((geo) => {
+      if (LIVE_COUNTRIES.some((c) => c.code === geo.code)) setLiveCountry(geo.code);
+      setLiveDetectedName(geo.name);
+    });
+  }, []);
 
   const handleBack = useCallback(() => {
+    if (activeLiveChannel) {
+      setActiveLiveChannel(null);
+      return;
+    }
     if (playerTarget) {
       setPlayerTarget(null);
       return;
@@ -66,9 +82,9 @@ export function TvApp() {
     if (tab !== 'home') {
       setTab('home');
     }
-  }, [playerTarget, selectedTitle, tab]);
+  }, [activeLiveChannel, playerTarget, selectedTitle, tab]);
 
-  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}`;
+  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}-${Boolean(activeLiveChannel)}`;
   useDpadNavigation(handleBack, routeKey);
 
   // Data queries (auto-sync with Filmpire every 10 minutes)
@@ -77,6 +93,12 @@ export function TvApp() {
     queryFn: api.home,
     staleTime: 5 * 60 * 1000,
     refetchInterval: 10 * 60 * 1000,
+  });
+  const liveQuery = useQuery({
+    queryKey: ['tv-live', liveCountry],
+    enabled: tab === 'live',
+    queryFn: () => fetchLiveChannels(liveCountry),
+    staleTime: 10 * 60 * 1000,
   });
   const moviesQuery = useInfiniteQuery({
     queryKey: ['tv-browse', 'movie'],
@@ -194,6 +216,7 @@ export function TvApp() {
               { id: 'home', label: copy.nav.home, icon: <HomeIcon /> },
               { id: 'movies', label: copy.nav.movies, icon: <FilmIcon /> },
               { id: 'series', label: copy.nav.series, icon: <TvIcon /> },
+              { id: 'live', label: lang === 'es' ? 'TV en Vivo' : 'Live TV', icon: <GlobeIcon /> },
               { id: 'library', label: copy.nav.library, icon: <BookmarkIcon /> },
               { id: 'settings', label: copy.profile.title, icon: <SettingsIcon /> },
             ] as const
@@ -466,6 +489,76 @@ export function TvApp() {
               </div>
             )}
           </div>
+        ) : tab === 'live' ? (
+          /* TV Live Channels (IP auto-detected region + D-pad channel grid) */
+          <div style={{ padding: '40px 56px' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
+              <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800 }}>
+                {lang === 'es' ? 'TV en Vivo' : 'Live TV'}
+              </h1>
+              {liveDetectedName && (
+                <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+                  {lang === 'es' ? 'Región IP:' : 'IP Region:'} <strong>{liveDetectedName}</strong>
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 14, marginBottom: 20 }}>
+              {LIVE_COUNTRIES.slice(0, 14).map((c) => (
+                <button
+                  key={c.code}
+                  type="button"
+                  data-tv-focus="true"
+                  className={`tv-btn ${liveCountry === c.code ? 'is-primary' : ''}`}
+                  style={{ height: 40, padding: '0 16px', fontSize: 14, flexShrink: 0 }}
+                  onClick={() => setLiveCountry(c.code)}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 16 }}>
+              {(liveQuery.data?.channels ?? []).map((ch, idx) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  data-tv-focus="true"
+                  data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                  className="tv-ep-row"
+                  style={{ padding: 16 }}
+                  onClick={() => setActiveLiveChannel(ch)}
+                >
+                  <div
+                    style={{
+                      width: 56,
+                      height: 56,
+                      borderRadius: 10,
+                      background: '#08090c',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      padding: 6,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {ch.logo ? (
+                      <img src={ch.logo} alt={ch.name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    ) : (
+                      <PlayIcon />
+                    )}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {ch.name}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>{ch.category}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : tab === 'search' ? (
           /* TV On-Screen Keyboard Search (Netflix TV style) */
           <div className="tv-search-layout">
@@ -613,6 +706,24 @@ export function TvApp() {
           episodeTitle={playerTarget.episodeTitle}
           stillPath={playerTarget.stillPath}
           onClose={() => setPlayerTarget(null)}
+        />
+      )}
+
+      {/* Fullscreen Live TV Player */}
+      {activeLiveChannel && (
+        <LiveTvPlayerModal
+          channel={activeLiveChannel}
+          onClose={() => setActiveLiveChannel(null)}
+          onPrev={() => {
+            const list = liveQuery.data?.channels ?? [];
+            const idx = list.findIndex((c) => c.id === activeLiveChannel.id);
+            if (idx > 0) setActiveLiveChannel(list[idx - 1]);
+          }}
+          onNext={() => {
+            const list = liveQuery.data?.channels ?? [];
+            const idx = list.findIndex((c) => c.id === activeLiveChannel.id);
+            if (idx >= 0 && idx + 1 < list.length) setActiveLiveChannel(list[idx + 1]);
+          }}
         />
       )}
     </div>

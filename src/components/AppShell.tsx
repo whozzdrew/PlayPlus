@@ -53,6 +53,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <TvIcon />
             <span>{copy.nav.series}</span>
           </NavLink>
+          <NavLink to="/live" className={({ isActive }) => `pp-rail-link ${isActive ? 'is-active' : ''}`}>
+            <GlobeIcon />
+            <span>{lang === 'es' ? 'TV en Vivo' : 'Live TV'}</span>
+          </NavLink>
           <NavLink to="/search" className={({ isActive }) => `pp-rail-link ${isActive ? 'is-active' : ''}`}>
             <SearchIcon />
             <span>{copy.nav.search}</span>

@@ -7,6 +7,7 @@ import { AppShell } from '@/components/AppShell';
 import { CatalogPage } from '@/pages/CatalogPage';
 import { HomePage } from '@/pages/HomePage';
 import { LibraryPage } from '@/pages/LibraryPage';
+import { LiveTvPage } from '@/pages/LiveTvPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { SearchPage } from '@/pages/SearchPage';
 import { TitleDetailPage } from '@/pages/TitleDetailPage';
@@ -63,6 +64,7 @@ export function App() {
                       <Route path="/" element={<HomePage />} />
                       <Route path="/movies" element={<CatalogPage type="movie" />} />
                       <Route path="/series" element={<CatalogPage type="tv" />} />
+                      <Route path="/live" element={<LiveTvPage />} />
                       <Route path="/search" element={<SearchPage />} />
                       <Route path="/title/:type/:id" element={<TitleDetailPage />} />
                       <Route path="/library" element={<LibraryPage />} />

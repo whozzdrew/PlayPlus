@@ -65,26 +65,26 @@ export const filmpireViewerProvider: PlaybackProvider = {
 
     const sources: PlaybackSource[] = [
       {
-        id: 'vidlink-server',
-        provider: 'Server 1 (Fast HD)',
-        kind: 'embed',
-        url:
-          type === 'movie'
-            ? `https://vidlink.pro/movie/${id}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`
-            : `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`,
-        label: '1080p',
-        license: 'Streaming Host',
-        subtitles: [],
-      },
-      {
         id: 'embos-server',
-        provider: 'Server 2 (Embos)',
+        provider: 'Server 1 (Embos)',
         kind: 'embed',
         url:
           type === 'movie'
             ? `https://emboser.com/movie/?mid=${id}`
             : `https://emboser.com/tv/?mid=${id}&s=${s}&e=${e}`,
         label: 'HD',
+        license: 'Streaming Host',
+        subtitles: [],
+      },
+      {
+        id: 'vidlink-server',
+        provider: 'Server 2 (VidLink)',
+        kind: 'embed',
+        url:
+          type === 'movie'
+            ? `https://vidlink.pro/movie/${id}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`
+            : `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff`,
+        label: '1080p',
         license: 'Streaming Host',
         subtitles: [],
       },
