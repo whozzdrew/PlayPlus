@@ -1,0 +1,593 @@
+import type { MediaDetail, MediaSummary, MediaType } from '@shared/types';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'motion/react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BookmarkIcon,
+  CheckIcon,
+  FilmIcon,
+  GlobeIcon,
+  HeartIcon,
+  HomeIcon,
+  PlayIcon,
+  PlusIcon,
+  SearchIcon,
+  SettingsIcon,
+  StarIcon,
+  TvIcon,
+} from '@/components/Icons';
+import { VideoPlayerModal } from '@/components/VideoPlayerModal';
+import { api } from '@/lib/api';
+import { backdropUrl, formatRuntime, posterUrl } from '@/lib/media';
+import { useAuth } from '@/state/AuthContext';
+import { entryToSummary, useLibrary } from '@/state/useLibrary';
+import './tv.css';
+import { useDpadNavigation } from './useDpadNavigation';
+
+type TvTab = 'home' | 'movies' | 'series' | 'search' | 'library' | 'settings';
+
+const KBD_KEYS = [
+  'A', 'B', 'C', 'D', 'E', 'F',
+  'G', 'H', 'I', 'J', 'K', 'L',
+  'M', 'N', 'O', 'P', 'Q', 'R',
+  'S', 'T', 'U', 'V', 'W', 'X',
+  'Y', 'Z', '1', '2', '3', '4',
+  '5', '6', '7', '8', '9', '0',
+];
+
+export function TvApp() {
+  const { copy, lang, setLang, region } = useAuth();
+  const { watchlist, favorites, progress, continueWatching, isInList, toggleList } = useLibrary();
+
+  const [tab, setTab] = useState<TvTab>('home');
+  const [selectedTitle, setSelectedTitle] = useState<{ type: MediaType; id: number } | null>(null);
+  const [playerTarget, setPlayerTarget] = useState<{
+    detail: MediaDetail;
+    season: number;
+    episode: number;
+    episodeTitle: string | null;
+    stillPath: string | null;
+  } | null>(null);
+
+  const [heroIdx, setHeroIdx] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [libraryTab, setLibraryTab] = useState<'watchlist' | 'favorites' | 'history'>('watchlist');
+
+  const handleBack = useCallback(() => {
+    if (playerTarget) {
+      setPlayerTarget(null);
+      return;
+    }
+    if (selectedTitle) {
+      setSelectedTitle(null);
+      return;
+    }
+    if (tab !== 'home') {
+      setTab('home');
+    }
+  }, [playerTarget, selectedTitle, tab]);
+
+  const routeKey = `${tab}-${selectedTitle?.type ?? ''}-${selectedTitle?.id ?? ''}-${Boolean(playerTarget)}`;
+  useDpadNavigation(handleBack, routeKey);
+
+  // Data queries
+  const homeQuery = useQuery({ queryKey: ['home'], queryFn: api.home, staleTime: 5 * 60 * 1000 });
+  const moviesQuery = useInfiniteQuery({
+    queryKey: ['tv-browse', 'movie'],
+    enabled: tab === 'movies',
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api.browse({ type: 'movie', sort: 'popular', page: pageParam }),
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+  });
+  const seriesQuery = useInfiniteQuery({
+    queryKey: ['tv-browse', 'tv'],
+    enabled: tab === 'series',
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api.browse({ type: 'tv', sort: 'popular', page: pageParam }),
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+  });
+  const searchResQuery = useQuery({
+    queryKey: ['tv-search', searchQuery],
+    enabled: tab === 'search' && searchQuery.trim().length >= 2,
+    queryFn: ({ signal }) => api.search(searchQuery.trim(), 'title', 1, signal),
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ['detail', selectedTitle?.type, selectedTitle?.id, lang],
+    enabled: Boolean(selectedTitle),
+    queryFn: () => api.detail(selectedTitle!.type, selectedTitle!.id, lang),
+  });
+
+  const detail = detailQuery.data;
+  const firstRegularSeason = detail?.seasons.find((s) => s.seasonNumber > 0)?.seasonNumber;
+  const defaultSeason = firstRegularSeason ?? detail?.seasons[0]?.seasonNumber ?? 1;
+
+  useEffect(() => {
+    if (detail?.type === 'tv') setSelectedSeason(defaultSeason);
+  }, [detail?.id, detail?.type, defaultSeason]);
+
+  const seasonQuery = useQuery({
+    queryKey: ['season', selectedTitle?.id, selectedSeason],
+    enabled: Boolean(detail && detail.type === 'tv'),
+    queryFn: () => api.season(selectedTitle!.id, selectedSeason),
+  });
+
+  const playbackQuery = useQuery({
+    queryKey: ['playback', playerTarget?.detail.type, playerTarget?.detail.id, playerTarget?.season ?? 0, playerTarget?.episode ?? 0, region],
+    enabled: Boolean(playerTarget),
+    queryFn: () =>
+      api.playback(playerTarget!.detail.type, playerTarget!.detail.id, {
+        season: playerTarget!.season,
+        episode: playerTarget!.episode,
+        region,
+      }),
+  });
+
+  // Hero auto-advance
+  const heroSlides = (homeQuery.data?.featured ?? []).slice(0, 6);
+  useEffect(() => {
+    if (tab !== 'home' || selectedTitle || playerTarget || heroSlides.length <= 1) return;
+    const t = window.setInterval(() => setHeroIdx((i) => (i + 1) % heroSlides.length), 8500);
+    return () => window.clearInterval(t);
+  }, [heroSlides.length, playerTarget, selectedTitle, tab]);
+
+  const currentHero = heroSlides[heroIdx] ?? heroSlides[0];
+
+  const openTitle = (m: MediaSummary) => {
+    setSelectedTitle({ type: m.type, id: m.id });
+  };
+
+  const launchPlay = async (m: MediaSummary) => {
+    const d = await api.detail(m.type, m.id, lang);
+    const saved = progress.find((p) => p.media_type === d.type && p.media_id === d.id && !p.completed);
+    setPlayerTarget({
+      detail: d,
+      season: d.type === 'tv' ? saved?.season || 1 : 0,
+      episode: d.type === 'tv' ? saved?.episode || 1 : 0,
+      episodeTitle: saved?.episode_title ?? null,
+      stillPath: saved?.still_path ?? null,
+    });
+  };
+
+  const renderCard = (m: MediaSummary, wide = false, progressPct?: number) => {
+    const src = wide
+      ? backdropUrl(m.backdropPath, 'w780') ?? posterUrl(m.posterPath, 'w500')
+      : posterUrl(m.posterPath, 'w500');
+    return (
+      <button
+        key={`${wide ? 'w' : 'p'}-${m.type}-${m.id}`}
+        type="button"
+        data-tv-focus="true"
+        className={`tv-card ${wide ? 'is-wide' : ''}`}
+        onClick={() => openTitle(m)}
+      >
+        {src && <img src={src} alt={m.title} loading="lazy" />}
+        <div className="tv-card-caption">{m.title}</div>
+        {typeof progressPct === 'number' && progressPct > 0 && (
+          <div className="pp-progress-track">
+            <div className="pp-progress-fill" style={{ width: `${Math.min(100, Math.max(3, progressPct))}%` }} />
+          </div>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="tv-root">
+      {/* Left Collapsible Netflix-TV Rail */}
+      <aside className="tv-rail" aria-label="TV navigation">
+        <div className="tv-brand">
+          <span>Play+</span>
+          <span className="tv-brand-sub">TV</span>
+        </div>
+
+        <nav className="tv-nav-list">
+          {(
+            [
+              { id: 'search', label: copy.nav.search, icon: <SearchIcon /> },
+              { id: 'home', label: copy.nav.home, icon: <HomeIcon /> },
+              { id: 'movies', label: copy.nav.movies, icon: <FilmIcon /> },
+              { id: 'series', label: copy.nav.series, icon: <TvIcon /> },
+              { id: 'library', label: copy.nav.library, icon: <BookmarkIcon /> },
+              { id: 'settings', label: copy.profile.title, icon: <SettingsIcon /> },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-tv-focus="true"
+              className={`tv-nav-btn ${tab === item.id && !selectedTitle ? 'is-active' : ''}`}
+              onClick={() => {
+                setSelectedTitle(null);
+                setTab(item.id);
+              }}
+            >
+              <span style={{ flexShrink: 0, display: 'inline-flex' }}>{item.icon}</span>
+              <span className="tv-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      {/* Main TV Stage */}
+      <main className="tv-stage">
+        {/* Title Detail View */}
+        {selectedTitle ? (
+          detailQuery.isLoading || !detail ? (
+            <div style={{ padding: 64, fontSize: 18, color: 'var(--text-secondary)' }}>Cargando…</div>
+          ) : (
+            <div>
+              <section className="tv-hero" style={{ height: '66vh' }}>
+                {detail.backdropPath && (
+                  <div
+                    className="tv-hero-bg"
+                    style={{ backgroundImage: `url("${backdropUrl(detail.backdropPath, 'original')}")` }}
+                  />
+                )}
+                <div className="tv-hero-scrim" />
+                <div className="tv-hero-body" style={{ maxWidth: 720 }}>
+                  <h1 className="tv-hero-title">{detail.title}</h1>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14, fontSize: 15, color: 'var(--text-silver)' }}>
+                    {detail.rating && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                        <StarIcon style={{ color: 'var(--accent-rating)' }} />
+                        {detail.rating.toFixed(1)}
+                      </span>
+                    )}
+                    {detail.year && <span>{detail.year}</span>}
+                    {formatRuntime(detail.runtime) && <span>{formatRuntime(detail.runtime)}</span>}
+                    <span className="pp-badge">HD</span>
+                  </div>
+                  {detail.overview && <p className="tv-hero-desc">{detail.overview}</p>}
+                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      data-tv-autofocus="true"
+                      className="tv-btn is-primary"
+                      onClick={() => {
+                        const saved = progress.find((p) => p.media_type === detail.type && p.media_id === detail.id && !p.completed);
+                        setPlayerTarget({
+                          detail,
+                          season: detail.type === 'tv' ? saved?.season || selectedSeason : 0,
+                          episode: detail.type === 'tv' ? saved?.episode || 1 : 0,
+                          episodeTitle: saved?.episode_title ?? null,
+                          stillPath: saved?.still_path ?? null,
+                        });
+                      }}
+                    >
+                      <PlayIcon />
+                      <span>{copy.actions.play}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-btn"
+                      onClick={() => toggleList.mutate({ media: detail, list: 'watchlist' })}
+                    >
+                      {isInList(detail.type, detail.id, 'watchlist') ? <CheckIcon /> : <PlusIcon />}
+                      <span>{isInList(detail.type, detail.id, 'watchlist') ? copy.actions.inList : copy.actions.addToList}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-btn"
+                      onClick={() => toggleList.mutate({ media: detail, list: 'favorite' })}
+                    >
+                      <HeartIcon filled={isInList(detail.type, detail.id, 'favorite')} />
+                      <span>{copy.actions.favorite}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-btn"
+                      onClick={() => setSelectedTitle(null)}
+                    >
+                      Volver
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* TV Seasons & Episodes */}
+              {detail.type === 'tv' && detail.seasons.length > 0 && (
+                <section className="tv-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+                    <h2 className="tv-row-title" style={{ margin: 0, marginRight: 10 }}>
+                      {copy.media.episodes}
+                    </h2>
+                    {detail.seasons.map((s) => (
+                      <button
+                        key={s.seasonNumber}
+                        type="button"
+                        data-tv-focus="true"
+                        className={`tv-btn ${selectedSeason === s.seasonNumber ? 'is-primary' : ''}`}
+                        style={{ height: 38, padding: '0 18px', fontSize: 14 }}
+                        onClick={() => setSelectedSeason(s.seasonNumber)}
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {(seasonQuery.data?.episodes ?? []).map((ep) => (
+                      <button
+                        key={ep.id}
+                        type="button"
+                        data-tv-focus="true"
+                        className="tv-ep-row"
+                        onClick={() =>
+                          setPlayerTarget({
+                            detail,
+                            season: ep.seasonNumber,
+                            episode: ep.episodeNumber,
+                            episodeTitle: ep.name,
+                            stillPath: ep.stillPath,
+                          })
+                        }
+                      >
+                        <div className="pp-episode-thumb" style={{ flex: '0 0 210px', width: 210 }}>
+                          {ep.stillPath && <img src={backdropUrl(ep.stillPath, 'w780') ?? ''} alt={ep.name} />}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>
+                            {ep.episodeNumber}. {ep.name}
+                            {ep.runtime ? <span style={{ color: 'var(--text-muted)', fontSize: 13, marginLeft: 10 }}>{ep.runtime}m</span> : null}
+                          </div>
+                          {ep.overview && (
+                            <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                              {ep.overview}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {detail.similar.length > 0 && (
+                <section className="tv-row">
+                  <h2 className="tv-row-title">{copy.media.moreLikeThis}</h2>
+                  <div className="tv-row-scroll">{detail.similar.map((m) => renderCard(m))}</div>
+                </section>
+              )}
+            </div>
+          )
+        ) : tab === 'home' ? (
+          /* TV Home */
+          <div>
+            {currentHero && (
+              <section className="tv-hero">
+                <AnimatePresence mode="sync">
+                  {currentHero.backdropPath && (
+                    <motion.div
+                      key={`tv-hero-${currentHero.id}`}
+                      className="tv-hero-bg"
+                      style={{ backgroundImage: `url("${backdropUrl(currentHero.backdropPath, 'original')}")` }}
+                      initial={{ opacity: 0, scale: 1.04 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.85 }}
+                    />
+                  )}
+                </AnimatePresence>
+                <div className="tv-hero-scrim" />
+                <div className="tv-hero-body">
+                  <h1 className="tv-hero-title">{currentHero.title}</h1>
+                  {currentHero.overview && <p className="tv-hero-desc">{currentHero.overview}</p>}
+                  <div style={{ display: 'flex', gap: 14 }}>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      data-tv-autofocus="true"
+                      className="tv-btn is-primary"
+                      onClick={() => launchPlay(currentHero)}
+                    >
+                      <PlayIcon />
+                      <span>{copy.actions.play}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-btn"
+                      onClick={() => openTitle(currentHero)}
+                    >
+                      <span>Info</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {continueWatching.length > 0 && (
+              <section className="tv-row">
+                <h2 className="tv-row-title">{copy.rows.continue_watching}</h2>
+                <div className="tv-row-scroll">
+                  {continueWatching.map((p) => {
+                    const pct = p.duration_seconds > 0 ? (p.position_seconds / p.duration_seconds) * 100 : 0;
+                    return renderCard(entryToSummary(p), true, pct);
+                  })}
+                </div>
+              </section>
+            )}
+
+            {(homeQuery.data?.rows ?? []).map((row) => (
+              <section key={row.key} className="tv-row">
+                <h2 className="tv-row-title">{copy.rows[row.key] ?? row.key}</h2>
+                <div className="tv-row-scroll">{row.items.map((m) => renderCard(m))}</div>
+              </section>
+            ))}
+          </div>
+        ) : tab === 'movies' || tab === 'series' ? (
+          /* TV Movies / Series Grid */
+          <div style={{ padding: '40px 56px' }}>
+            <h1 style={{ margin: '0 0 22px', fontSize: 32, fontWeight: 800 }}>
+              {tab === 'movies' ? copy.nav.movies : copy.nav.series}
+            </h1>
+            <div className="tv-grid">
+              {((tab === 'movies' ? moviesQuery.data : seriesQuery.data)?.pages.flatMap((p) => p.results) ?? []).map((m, idx) => {
+                const src = posterUrl(m.posterPath, 'w500');
+                return (
+                  <button
+                    key={`${m.type}-${m.id}`}
+                    type="button"
+                    data-tv-focus="true"
+                    data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                    className="tv-card"
+                    onClick={() => openTitle(m)}
+                  >
+                    {src && <img src={src} alt={m.title} loading="lazy" />}
+                    <div className="tv-card-caption">{m.title}</div>
+                  </button>
+                );
+              })}
+            </div>
+            {(tab === 'movies' ? moviesQuery.hasNextPage : seriesQuery.hasNextPage) && (
+              <div style={{ marginTop: 28, display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  data-tv-focus="true"
+                  className="tv-btn"
+                  onClick={() => (tab === 'movies' ? moviesQuery.fetchNextPage() : seriesQuery.fetchNextPage())}
+                >
+                  {copy.actions.loadMore}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : tab === 'search' ? (
+          /* TV On-Screen Keyboard Search */
+          <div className="tv-search-layout">
+            <div>
+              <h1 style={{ margin: '0 0 18px', fontSize: 28, fontWeight: 800 }}>{copy.nav.search}</h1>
+              <div
+                style={{
+                  height: 52,
+                  padding: '0 16px',
+                  borderRadius: 10,
+                  background: '#121318',
+                  border: '2px solid rgba(255,255,255,0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  fontSize: 18,
+                  fontWeight: 600,
+                  marginBottom: 16,
+                }}
+              >
+                {searchQuery || <span style={{ color: 'var(--text-muted)' }}>{copy.search.placeholder}</span>}
+              </div>
+
+              <div className="tv-kbd-grid">
+                {KBD_KEYS.map((k, idx) => (
+                  <button
+                    key={k}
+                    type="button"
+                    data-tv-focus="true"
+                    data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                    className="tv-key"
+                    onClick={() => setSearchQuery((q) => q + k)}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 8, marginTop: 8 }}>
+                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery((q) => q + ' ')}>
+                  Space
+                </button>
+                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery((q) => q.slice(0, -1))}>
+                  ⌫
+                </button>
+                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery('')}>
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h2 className="tv-row-title">{searchQuery.trim().length >= 2 ? `"${searchQuery}"` : copy.search.hint}</h2>
+              <div className="tv-grid">
+                {(searchResQuery.data?.results ?? []).map((m) => renderCard(m))}
+              </div>
+            </div>
+          </div>
+        ) : tab === 'library' ? (
+          /* TV Library */
+          <div style={{ padding: '40px 56px' }}>
+            <div style={{ display: 'flex', gap: 14, marginBottom: 24, alignItems: 'center' }}>
+              <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, marginRight: 16 }}>{copy.library.title}</h1>
+              {(['watchlist', 'favorites', 'history'] as const).map((lt, idx) => (
+                <button
+                  key={lt}
+                  type="button"
+                  data-tv-focus="true"
+                  data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                  className={`tv-btn ${libraryTab === lt ? 'is-primary' : ''}`}
+                  onClick={() => setLibraryTab(lt)}
+                >
+                  {copy.library[lt]}
+                </button>
+              ))}
+            </div>
+            <div className="tv-grid">
+              {(libraryTab === 'watchlist'
+                ? watchlist.map((i) => entryToSummary(i))
+                : libraryTab === 'favorites'
+                  ? favorites.map((i) => entryToSummary(i))
+                  : progress.map((p) => entryToSummary(p))
+              ).map((m) => renderCard(m))}
+            </div>
+          </div>
+        ) : (
+          /* TV Settings */
+          <div style={{ padding: '48px 56px', maxWidth: 680, display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <h1 style={{ margin: '0 0 8px', fontSize: 32, fontWeight: 800 }}>{copy.profile.title}</h1>
+            <button
+              type="button"
+              data-tv-focus="true"
+              data-tv-autofocus="true"
+              className="tv-btn"
+              style={{ justifyContent: 'space-between' }}
+              onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                <GlobeIcon /> {copy.profile.language}
+              </span>
+              <span>{lang === 'es' ? 'Español' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              data-tv-focus="true"
+              className="tv-btn"
+              onClick={() => {
+                window.location.href = '/';
+              }}
+            >
+              Switch to Standard / Mobile View
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Fullscreen TV Player */}
+      {playerTarget && (
+        <VideoPlayerModal
+          media={playerTarget.detail}
+          playback={playbackQuery.data}
+          loading={playbackQuery.isLoading}
+          season={playerTarget.season}
+          episode={playerTarget.episode}
+          episodeTitle={playerTarget.episodeTitle}
+          stillPath={playerTarget.stillPath}
+          onClose={() => setPlayerTarget(null)}
+        />
+      )}
+    </div>
+  );
+}

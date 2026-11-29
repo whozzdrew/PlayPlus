@@ -1,0 +1,338 @@
+/* Play+ 10-Foot Netflix-TV UI Stylesheet (Overscan-safe, D-pad focus rings, zero purple) */
+
+.tv-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #000000;
+  color: #ffffff;
+  display: flex;
+  user-select: none;
+}
+
+/* Collapsible Left Navigation Rail (expands on D-pad focus) */
+.tv-rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 82px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 36px 14px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.84) 75%, rgba(0, 0, 0, 0) 100%);
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease;
+}
+
+.tv-rail:focus-within,
+.tv-rail:hover {
+  width: 244px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.98) 0%, rgba(10, 10, 12, 0.94) 85%, rgba(0, 0, 0, 0) 100%);
+}
+
+.tv-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 28px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tv-brand-sub {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-silver);
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.tv-rail:focus-within .tv-brand-sub,
+.tv-rail:hover .tv-brand-sub {
+  opacity: 1;
+}
+
+.tv-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.tv-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 50px;
+  padding: 0 15px;
+  border-radius: 12px;
+  color: #8c919e;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  border: 2px solid transparent;
+  transition: all 160ms ease;
+}
+
+.tv-nav-btn.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tv-nav-btn:focus,
+.tv-nav-btn:hover {
+  outline: none;
+  color: #000000;
+  background: #ffffff;
+  transform: scale(1.03);
+}
+
+.tv-nav-label {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.tv-rail:focus-within .tv-nav-label,
+.tv-rail:hover .tv-nav-label {
+  opacity: 1;
+}
+
+/* Main TV Stage */
+.tv-stage {
+  flex: 1;
+  margin-left: 82px;
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 64px;
+}
+
+/* TV Hero Showcase */
+.tv-hero {
+  position: relative;
+  height: 64vh;
+  min-height: 440px;
+  display: flex;
+  align-items: flex-end;
+  padding: 40px 56px;
+  overflow: hidden;
+}
+
+.tv-hero-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center 20%;
+}
+
+.tv-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.82) 38%, rgba(0, 0, 0, 0.15) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 35%, #000000 100%);
+}
+
+.tv-hero-body {
+  position: relative;
+  z-index: 2;
+  max-width: 620px;
+}
+
+.tv-hero-title {
+  margin: 0 0 12px;
+  font-size: clamp(34px, 4.2vw, 54px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+}
+
+.tv-hero-desc {
+  margin: 0 0 22px;
+  font-size: 16px;
+  line-height: 1.48;
+  color: #c8cdd8;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 26px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 2.5px solid transparent;
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.tv-btn.is-primary {
+  background: rgba(255, 255, 255, 0.9);
+  color: #000000;
+}
+
+.tv-btn:focus,
+.tv-btn:hover {
+  outline: none;
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  transform: scale(1.06);
+  box-shadow: 0 10px 30px rgba(255, 255, 255, 0.22);
+}
+
+/* TV Rails */
+.tv-row {
+  padding: 20px 56px 10px;
+}
+
+.tv-row-title {
+  margin: 0 0 14px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #e6e8ee;
+  letter-spacing: -0.015em;
+}
+
+.tv-row-scroll {
+  display: flex;
+  gap: 18px;
+  overflow-x: auto;
+  padding: 12px 6px 18px;
+}
+
+.tv-card {
+  position: relative;
+  flex: 0 0 192px;
+  width: 192px;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #14151a;
+  border: 3px solid transparent;
+  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1), border-color 170ms ease, box-shadow 170ms ease;
+}
+
+.tv-card.is-wide {
+  flex: 0 0 300px;
+  width: 300px;
+  aspect-ratio: 16 / 9;
+}
+
+.tv-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tv-card:focus,
+.tv-card:hover {
+  outline: none;
+  transform: scale(1.08);
+  border-color: #ffffff;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.85);
+  z-index: 5;
+}
+
+.tv-card-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 28px 12px 10px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 100%);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* TV Grid */
+.tv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+  gap: 22px 18px;
+  padding: 12px 6px;
+}
+
+.tv-grid .tv-card {
+  flex: none;
+  width: 100%;
+}
+
+/* TV On-Screen Keyboard Search */
+.tv-search-layout {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 36px;
+  padding: 40px 56px;
+  align-items: start;
+}
+
+.tv-kbd-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.tv-key {
+  height: 48px;
+  border-radius: 8px;
+  background: #171920;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  border: 2px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 120ms ease;
+}
+
+.tv-key:focus,
+.tv-key:hover {
+  outline: none;
+  background: #ffffff;
+  color: #000000;
+  transform: scale(1.08);
+}
+
+/* TV Episode Row */
+.tv-ep-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: #0d0e12;
+  border: 2.5px solid transparent;
+  text-align: left;
+  transition: all 150ms ease;
+}
+
+.tv-ep-row:focus,
+.tv-ep-row:hover {
+  outline: none;
+  background: #1c1e26;
+  border-color: #ffffff;
+  transform: scale(1.015);
+}

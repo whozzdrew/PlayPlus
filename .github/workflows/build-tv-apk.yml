@@ -1,0 +1,63 @@
+name: Build Fire Stick / Android TV APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tv-apk-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-tv-apk:
+    name: Build PlayPlus-TV.apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web application
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://sntbaqwgsvnkmribjgmr.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_nZVP10hKr9BUuiymQvF1YQ_W9d-VH08' }}
+        run: pnpm build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build APK (Debug/Sideload-ready)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../build/tv
+          cp app/build/outputs/apk/debug/app-debug.apk ../build/tv/PlayPlus-TV.apk
+          ls -lh ../build/tv/PlayPlus-TV.apk
+
+      - name: Upload TV APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayPlus-FireStick-AndroidTV-APK
+          path: build/tv/PlayPlus-TV.apk
+          if-no-files-found: error
+          retention-days: 14

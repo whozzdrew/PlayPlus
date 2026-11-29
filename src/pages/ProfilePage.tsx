@@ -220,6 +220,13 @@ export function ProfilePage() {
               style={{ width: 18, height: 18, accentColor: '#ffffff' }}
             />
           </label>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>Smart TV / Fire Stick Mode</span>
+            <a href="/tv" className="pp-btn-secondary pp-btn-sm">
+              Open TV Mode
+            </a>
+          </div>
         </section>
 
         {/* Backend Status */}
