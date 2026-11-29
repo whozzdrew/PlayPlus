@@ -42,8 +42,8 @@ describe('Play+ API routes', () => {
     };
     expect(body.available).toBe(true);
     expect(body.resolvedLanguage).toBe('es-419');
-    expect(body.sources[0]?.id).toBe('facilitoplay-embed');
-    expect(body.sources.some((s) => s.id === 'unlimplay-embed')).toBe(true);
+    expect(body.sources[0]?.id).toBe('unlimplay-embed');
+    expect(body.sources.some((s) => s.id === 'facilitoplay-embed')).toBe(true);
     expect(body.sources.some((s) => s.id === 'bingeapi-server' && s.url.includes('bingeapi.st/embed/movie/27205'))).toBe(true);
     expect(body.sources.some((s) => s.id === 'embed-api-stream-server' && s.url.includes('watch.embed-api.stream/embed/movie/27205'))).toBe(true);
   });

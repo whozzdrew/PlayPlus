@@ -56,6 +56,7 @@ export function VideoPlayerModal({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const facilitoReadyRef = useRef(false);
   const [embedFocused, setEmbedFocused] = useState(false);
 
   const sources = playback?.sources ?? [];
@@ -206,6 +207,9 @@ export function VideoPlayerModal({
             handleSourceFailure();
             return;
           }
+          if (data.event === 'ready' || data.event === 'play' || data.event === 'time') {
+            facilitoReadyRef.current = true;
+          }
           const ct = typeof data.currentTime === 'number' ? data.currentTime : undefined;
           const dur = typeof data.duration === 'number' ? data.duration : undefined;
           if (typeof dur === 'number' && dur > 0) setDuration(dur);
@@ -253,6 +257,17 @@ export function VideoPlayerModal({
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [activeSource, duration, handleSourceFailure, hasPermanentError, isRetrying, media.runtime, persistProgress, startAtSeconds]);
+
+  useEffect(() => {
+    facilitoReadyRef.current = false;
+    if (activeSource?.providerId !== 'facilitoplay' || isRetrying || hasPermanentError) return;
+    const timer = window.setTimeout(() => {
+      if (!facilitoReadyRef.current) {
+        handleSourceFailure();
+      }
+    }, 5500);
+    return () => window.clearTimeout(timer);
+  }, [activeSource?.id, activeSource?.providerId, handleSourceFailure, hasPermanentError, isRetrying]);
 
   useEffect(() => {
     if (!isRetrying) return;

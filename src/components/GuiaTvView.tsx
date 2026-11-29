@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   checkStreamAlive,
   detectIpCountry,
+  fetchCountryEpg,
   fetchLiveChannels,
+  getChannelPrograms,
   LIVE_CATEGORIES,
   LIVE_COUNTRIES,
   sortChannelsByStatus,
@@ -76,6 +78,13 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
     enabled: Boolean(country),
     queryFn: () => fetchLiveChannels(country!),
     staleTime: 10 * 60 * 1000,
+  });
+
+  const epgQuery = useQuery({
+    queryKey: ['guia-epg', country],
+    enabled: Boolean(country),
+    queryFn: () => fetchCountryEpg(country!),
+    staleTime: 30 * 60 * 1000,
   });
 
   // Background health probe: active channels float to the top, inactive sink to the bottom
@@ -381,6 +390,11 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
               const slot1 = formatTimeSlot(slots[1]);
               const slot2 = formatTimeSlot(slots[2]);
               const slot3 = formatTimeSlot(slots[3]);
+              const { current, next } = getChannelPrograms(epgQuery.data, ch, now.getTime());
+              const pct =
+                current && current.stop > current.start
+                  ? Math.min(100, Math.max(2, ((now.getTime() - current.start) / (current.stop - current.start)) * 100))
+                  : 0;
 
               return (
                 <button
@@ -440,14 +454,21 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
                     />
                   </div>
 
-                  {/* Block 1: Current Program (2 slots wide) */}
+                  {/* Block 1: Current Program (Megacable Xview style: show title + schedule + progress bar) */}
                   <div className="epg-xview-cell is-now">
                     <div style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {ch.name}
+                      {current ? current.title : ch.name}
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                      {ch.category} · {slot0} – {slot2}
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {current
+                        ? `${ch.name} · ${formatTimeSlot(new Date(current.start))} – ${formatTimeSlot(new Date(current.stop))}`
+                        : `${ch.category} · ${slot0} – ${slot2}`}
                     </div>
+                    {current && (
+                      <div style={{ marginTop: 5, height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: '#ffffff' }} />
+                      </div>
+                    )}
                   </div>
 
                   {/* Block 2: Up Next */}
@@ -457,10 +478,14 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
                         ? lang === 'es'
                           ? 'Señal sin respuesta'
                           : 'Stream offline'
-                        : `${ch.name} (${lang === 'es' ? 'En vivo' : 'Live'})`}
+                        : next
+                          ? next.title
+                          : `${ch.name} (${lang === 'es' ? 'En vivo' : 'Live'})`}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {slot2} – {slot3}
+                      {next
+                        ? `${formatTimeSlot(new Date(next.start))} – ${formatTimeSlot(new Date(next.stop))}`
+                        : `${slot2} – ${slot3}`}
                     </div>
                   </div>
 

@@ -12,12 +12,20 @@ export type ChannelStatus = 'checking' | 'active' | 'inactive';
 
 export interface LiveChannel {
   id: string;
+  tvgId: string;
   number: number;
   name: string;
   logo: string | null;
   category: 'Sports' | 'Movies' | 'News' | 'Entertainment' | 'Kids' | 'Music' | 'General';
   url: string;
   status: ChannelStatus;
+}
+
+export interface EpgProgram {
+  title: string;
+  desc?: string;
+  start: number;
+  stop: number;
 }
 
 export interface LiveCountry {
@@ -141,6 +149,7 @@ function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omi
       if (line.startsWith('https://')) {
         out.push({
           id: `${meta.id}-${out.length}`,
+          tvgId: meta.id,
           name: meta.name,
           logo: meta.logo,
           category: meta.category,
@@ -229,4 +238,115 @@ export function sortChannelsByStatus(channels: LiveChannel[]): LiveChannel[] {
     const dr = rank[a.status] - rank[b.status];
     return dr !== 0 ? dr : a.number - b.number;
   });
+}
+
+function decodeXmlEntities(s: string): string {
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
+function parseXmltvDate(raw: string): number {
+  const m = raw.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/);
+  if (!m) return 0;
+  const [, y, mo, d, h, mi, se, tz] = m;
+  const iso = `${y}-${mo}-${d}T${h}:${mi}:${se}${tz ? `${tz.slice(0, 3)}:${tz.slice(3)}` : 'Z'}`;
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function normEpgKey(raw: string): string {
+  return decodeXmlEntities(raw)
+    .toLowerCase()
+    .replace(/\.[a-z]{2,3}$/i, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+export type EpgIndex = Record<string, EpgProgram[]>;
+
+export async function fetchCountryEpg(countryCode: string): Promise<EpgIndex> {
+  const code = countryCode.toLowerCase();
+  const targetCode = code === 'int' ? 'us' : code;
+  const urls = [`https://iptv-epg.org/files/epg-${encodeURIComponent(targetCode)}.xml`];
+  if (targetCode !== 'us' && ['mx', 'ar', 'co', 'cl', 'pe'].includes(targetCode)) {
+    urls.push('https://iptv-epg.org/files/epg-us.xml');
+  }
+
+  const index: EpgIndex = {};
+  const now = Date.now();
+  const minKeep = now - 6 * 3600_000;
+  const maxKeep = now + 24 * 3600_000;
+
+  const responses = await Promise.allSettled(
+    urls.map((u) => fetch(u, { signal: AbortSignal.timeout(12000) }).then((r) => (r.ok ? r.text() : ''))),
+  );
+
+  for (const res of responses) {
+    if (res.status !== 'fulfilled' || !res.value) continue;
+    const xml = res.value;
+    const progRegex = /<programme\s+start="([^"]+)"\s+stop="([^"]+)"\s+channel="([^"]+)"[^>]*>([\s\S]*?)<\/programme>/g;
+    let match: RegExpExecArray | null;
+    while ((match = progRegex.exec(xml)) !== null) {
+      const start = parseXmltvDate(match[1]);
+      const stop = parseXmltvDate(match[2]);
+      if (!start || !stop || stop < minKeep || start > maxKeep) continue;
+
+      const body = match[4];
+      const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/);
+      if (!titleMatch) continue;
+      const title = decodeXmlEntities(titleMatch[1].trim());
+      if (!title) continue;
+
+      const descMatch = body.match(/<desc[^>]*>([\s\S]*?)<\/desc>/);
+      const desc = descMatch ? decodeXmlEntities(descMatch[1].trim()) : undefined;
+
+      const rawChan = decodeXmlEntities(match[3]).toLowerCase();
+      const normChan = normEpgKey(match[3]);
+      const prog: EpgProgram = { title, desc, start, stop };
+
+      (index[rawChan] ??= []).push(prog);
+      if (normChan && normChan !== rawChan) {
+        (index[normChan] ??= []).push(prog);
+      }
+    }
+  }
+
+  for (const key of Object.keys(index)) {
+    index[key].sort((a, b) => a.start - b.start);
+  }
+  return index;
+}
+
+export function getChannelPrograms(
+  epg: EpgIndex | undefined,
+  channel: LiveChannel,
+  nowMs: number,
+): { current: EpgProgram | null; next: EpgProgram | null } {
+  if (!epg) return { current: null, next: null };
+  const exactKey = channel.tvgId.toLowerCase();
+  const normKey = normEpgKey(channel.tvgId || channel.name);
+  const nameKey = normEpgKey(channel.name);
+  const list = epg[exactKey] ?? epg[normKey] ?? epg[nameKey];
+  if (!list || list.length === 0) return { current: null, next: null };
+
+  let currentIdx = -1;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].start <= nowMs && list[i].stop > nowMs) {
+      currentIdx = i;
+      break;
+    }
+  }
+
+  if (currentIdx >= 0) {
+    return {
+      current: list[currentIdx],
+      next: list[currentIdx + 1] ?? null,
+    };
+  }
+
+  const upcoming = list.find((p) => p.start > nowMs) ?? null;
+  return { current: null, next: upcoming };
 }
