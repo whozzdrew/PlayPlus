@@ -278,29 +278,36 @@
   width: 100%;
 }
 
-/* TV On-Screen Keyboard Search */
+/* TV On-Screen Keyboard Search (Netflix TV style) */
 .tv-search-layout {
   display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 36px;
-  padding: 40px 56px;
+  grid-template-columns: 310px 1fr;
+  gap: 38px;
+  padding: 36px 52px;
   align-items: start;
+}
+
+.tv-kbd-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 5px;
 }
 
 .tv-kbd-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
+  gap: 5px;
 }
 
 .tv-key {
-  height: 48px;
-  border-radius: 8px;
-  background: #171920;
-  color: #ffffff;
+  height: 44px;
+  border-radius: 4px;
+  background: #14151a;
+  color: #d4d8e2;
   font-size: 16px;
-  font-weight: 600;
-  border: 2px solid transparent;
+  font-weight: 500;
+  border: 2px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -312,7 +319,50 @@
   outline: none;
   background: #ffffff;
   color: #000000;
-  transform: scale(1.08);
+  border-color: #ffffff;
+  transform: scale(1.06);
+  z-index: 2;
+}
+
+.tv-suggest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 18px;
+}
+
+.tv-suggest-btn {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #9ba0ad;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 2px solid transparent;
+  transition: all 120ms ease;
+}
+
+.tv-suggest-btn:focus,
+.tv-suggest-btn:hover {
+  outline: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+.tv-search-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.tv-search-grid .tv-card {
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
 }
 
 /* TV Episode Row */

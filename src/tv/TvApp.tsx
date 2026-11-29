@@ -27,11 +27,11 @@ import { useDpadNavigation } from './useDpadNavigation';
 type TvTab = 'home' | 'movies' | 'series' | 'search' | 'library' | 'settings';
 
 const KBD_KEYS = [
-  'A', 'B', 'C', 'D', 'E', 'F',
-  'G', 'H', 'I', 'J', 'K', 'L',
-  'M', 'N', 'O', 'P', 'Q', 'R',
-  'S', 'T', 'U', 'V', 'W', 'X',
-  'Y', 'Z', '1', '2', '3', '4',
+  'a', 'b', 'c', 'd', 'e', 'f',
+  'g', 'h', 'i', 'j', 'k', 'l',
+  'm', 'n', 'o', 'p', 'q', 'r',
+  's', 't', 'u', 'v', 'w', 'x',
+  'y', 'z', '1', '2', '3', '4',
   '5', '6', '7', '8', '9', '0',
 ];
 
@@ -462,25 +462,38 @@ export function TvApp() {
             )}
           </div>
         ) : tab === 'search' ? (
-          /* TV On-Screen Keyboard Search */
+          /* TV On-Screen Keyboard Search (Netflix TV style) */
           <div className="tv-search-layout">
             <div>
-              <h1 style={{ margin: '0 0 18px', fontSize: 28, fontWeight: 800 }}>{copy.nav.search}</h1>
-              <div
-                style={{
-                  height: 52,
-                  padding: '0 16px',
-                  borderRadius: 10,
-                  background: '#121318',
-                  border: '2px solid rgba(255,255,255,0.2)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  fontSize: 18,
-                  fontWeight: 600,
-                  marginBottom: 16,
-                }}
+              <button
+                type="button"
+                data-tv-focus="true"
+                className="tv-btn"
+                style={{ width: '100%', height: 42, fontSize: 14, marginBottom: 12, background: 'transparent', border: '1.5px solid rgba(255,255,255,0.28)' }}
+                onClick={() => setTab('home')}
               >
-                {searchQuery || <span style={{ color: 'var(--text-muted)' }}>{copy.search.placeholder}</span>}
+                {lang === 'es' ? 'Volver a explorar' : 'Back to Browse'}
+              </button>
+
+              <div className="tv-kbd-top">
+                <button
+                  type="button"
+                  data-tv-focus="true"
+                  className="tv-key"
+                  aria-label="Space"
+                  onClick={() => setSearchQuery((q) => q + ' ')}
+                >
+                  ␣
+                </button>
+                <button
+                  type="button"
+                  data-tv-focus="true"
+                  className="tv-key"
+                  aria-label="Backspace"
+                  onClick={() => setSearchQuery((q) => q.slice(0, -1))}
+                >
+                  ⌫
+                </button>
               </div>
 
               <div className="tv-kbd-grid">
@@ -497,23 +510,32 @@ export function TvApp() {
                   </button>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 8, marginTop: 8 }}>
-                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery((q) => q + ' ')}>
-                  Space
-                </button>
-                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery((q) => q.slice(0, -1))}>
-                  ⌫
-                </button>
-                <button type="button" data-tv-focus="true" className="tv-key" onClick={() => setSearchQuery('')}>
-                  Clear
-                </button>
+
+              {/* Autocomplete / Quick Suggestions */}
+              <div className="tv-suggest-list">
+                {(searchResQuery.data?.results?.length
+                  ? searchResQuery.data.results.slice(0, 7).map((r) => r.title)
+                  : (homeQuery.data?.rows[0]?.items ?? []).slice(0, 7).map((r) => r.title)
+                ).map((title) => (
+                  <button
+                    key={title}
+                    type="button"
+                    data-tv-focus="true"
+                    className="tv-suggest-btn"
+                    onClick={() => setSearchQuery(title)}
+                  >
+                    {title}
+                  </button>
+                ))}
               </div>
             </div>
 
             <div>
-              <h2 className="tv-row-title">{searchQuery.trim().length >= 2 ? `"${searchQuery}"` : copy.search.hint}</h2>
-              <div className="tv-grid">
-                {(searchResQuery.data?.results ?? []).map((m) => renderCard(m))}
+              <h1 style={{ margin: '0 0 18px', fontSize: 28, fontWeight: 700, minHeight: 36 }}>
+                {searchQuery || <span style={{ color: 'var(--text-muted)', fontSize: 20 }}>{copy.search.placeholder}</span>}
+              </h1>
+              <div className="tv-search-grid">
+                {(searchResQuery.data?.results ?? homeQuery.data?.featured ?? []).map((m) => renderCard(m, true))}
               </div>
             </div>
           </div>
