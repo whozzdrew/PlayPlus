@@ -53,20 +53,13 @@ img {
   outline-offset: 2px;
 }
 
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Hide intrusive scrollbars (native feel on iOS & touch, clean on desktop) */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+*::-webkit-scrollbar {
+  display: none;
 }
 
 /* Layout shell */
@@ -265,11 +258,21 @@ img {
 }
 
 @media (max-width: 900px) {
+  .pp-shell {
+    height: 100dvh;
+    overflow: hidden;
+    flex-direction: column;
+  }
   .pp-rail {
     display: none;
   }
   .pp-main {
     margin-left: 0;
+    flex: 1;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
     padding-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 76px);
   }
   .pp-topbar {

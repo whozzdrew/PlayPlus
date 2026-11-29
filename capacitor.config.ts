@@ -6,9 +6,10 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   backgroundColor: '#000000',
   ios: {
-    contentInset: 'always',
+    contentInset: 'never',
     preferredContentMode: 'mobile',
     allowsLinkPreview: false,
+    scrollEnabled: false,
   },
   android: {
     backgroundColor: '#000000',
