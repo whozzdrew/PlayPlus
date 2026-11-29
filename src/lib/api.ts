@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type {
   ApiConfig,
   ApiErrorBody,
@@ -12,6 +13,7 @@ import type {
   SeasonDetail,
   WatchAvailability,
 } from '@shared/types';
+import { directFilmpire } from './directFilmpire';
 
 function resolveBaseUrl(): string {
   const explicit = import.meta.env.VITE_API_BASE_URL as string | undefined;
@@ -55,9 +57,20 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function withNativeFallback<T>(path: string, fallback: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  try {
+    return await request<T>(path, signal);
+  } catch (err) {
+    if (Capacitor.isNativePlatform()) {
+      return await fallback();
+    }
+    throw err;
+  }
+}
+
 export const api = {
-  config: () => request<ApiConfig>('/config'),
-  home: () => request<HomeFeed>('/home'),
+  config: () => withNativeFallback<ApiConfig>('/config', async () => directFilmpire.config()),
+  home: () => withNativeFallback<HomeFeed>('/home', () => directFilmpire.home()),
   browse: (q: BrowseQuery) => {
     const p = new URLSearchParams({ type: q.type });
     if (q.sort) p.set('sort', q.sort);
@@ -67,14 +80,16 @@ export const api = {
     if (q.language) p.set('language', q.language);
     if (q.provider) p.set('provider', q.provider);
     if (q.page) p.set('page', String(q.page));
-    return request<Paged<MediaSummary>>(`/browse?${p}`);
+    return withNativeFallback<Paged<MediaSummary>>(`/browse?${p}`, () => directFilmpire.browse(q));
   },
   search: (q: string, mode: SearchMode = 'title', page = 1, signal?: AbortSignal) => {
     const p = new URLSearchParams({ q, mode, page: String(page) });
-    return request<Paged<MediaSummary>>(`/search?${p}`, signal);
+    return withNativeFallback<Paged<MediaSummary>>(`/search?${p}`, () => directFilmpire.search(q, mode, page), signal);
   },
-  detail: (type: MediaType, id: number, lang: 'es' | 'en' = 'es') => request<MediaDetail>(`/title/${type}/${id}?lang=${lang}`),
-  season: (id: number, season: number) => request<SeasonDetail>(`/title/tv/${id}/season/${season}`),
+  detail: (type: MediaType, id: number, lang: 'es' | 'en' = 'es') =>
+    withNativeFallback<MediaDetail>(`/title/${type}/${id}?lang=${lang}`, () => directFilmpire.detail(type, id)),
+  season: (id: number, season: number) =>
+    withNativeFallback<SeasonDetail>(`/title/tv/${id}/season/${season}`, () => directFilmpire.season(id, season)),
   availability: (type: MediaType, id: number, region: string) =>
     request<WatchAvailability>(`/title/${type}/${id}/availability?region=${encodeURIComponent(region)}`),
   playback: (type: MediaType, id: number, opts: { season?: number; episode?: number; region?: string } = {}) => {
@@ -83,6 +98,8 @@ export const api = {
     if (opts.episode !== undefined) p.set('episode', String(opts.episode));
     if (opts.region) p.set('region', opts.region);
     const qs = p.toString();
-    return request<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`);
+    return withNativeFallback<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`, () =>
+      directFilmpire.playback(type, id, opts),
+    );
   },
 };
