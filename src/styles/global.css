@@ -1074,3 +1074,141 @@ img {
     width: 168px;
   }
 }
+
+/* Megacable-style Live TV EPG Guide */
+.epg-shell {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.epg-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #0b0c10;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px;
+}
+
+.epg-cat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.epg-cat-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.epg-cat-btn.is-active {
+  background: #ffffff;
+  color: #000000;
+  font-weight: 700;
+}
+
+.epg-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.epg-preview {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 20px;
+  background: #0b0c10;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  padding: 14px;
+  align-items: center;
+}
+
+.epg-preview-video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  background: #000000;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.epg-list {
+  display: flex;
+  flex-direction: column;
+  background: #0b0c10;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.epg-row {
+  display: grid;
+  grid-template-columns: 74px 48px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.epg-row:last-child {
+  border-bottom: none;
+}
+
+.epg-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.epg-row.is-active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.epg-ch-num {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-silver);
+}
+
+.epg-ch-logo {
+  width: 42px;
+  height: 30px;
+  border-radius: 6px;
+  background: #14151a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  overflow: hidden;
+}
+
+.epg-ch-logo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 1024px) {
+  .epg-shell {
+    grid-template-columns: 1fr;
+  }
+  .epg-preview {
+    grid-template-columns: 1fr;
+  }
+}

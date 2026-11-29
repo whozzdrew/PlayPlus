@@ -1,17 +1,24 @@
 /**
- * Live TV client module (Desktop & Smart TV only).
+ * Live TV service (Desktop & Smart TV only).
  *
- * - Auto-detects the viewer's country from their IP address (via GeoJS / ipwho.is,
- *   with navigator.language fallback).
- * - Fetches public, CORS-enabled HLS (.m3u8) channel playlists from iptv-org
- *   for the selected country/region.
+ * - Auto-detects viewer country via IP geolocation.
+ * - Combines the country's public M3U8 playlist with dedicated Sports, Movies,
+ *   and News streams, filtering out [Geo-blocked] and [Not 24/7] entries.
+ * - Assigns Megacable-style channel numbers grouped by category:
+ *     100s General / Entretenimiento
+ *     200s Cine / Movies
+ *     300s Noticias / News
+ *     500s Deportes / Sports
+ *     600s Infantil / Kids
+ *     700s Música / Music
  */
 
 export interface LiveChannel {
   id: string;
+  number: number;
   name: string;
   logo: string | null;
-  category: string;
+  category: 'Sports' | 'Movies' | 'News' | 'Entertainment' | 'Kids' | 'Music' | 'General';
   url: string;
 }
 
@@ -21,35 +28,35 @@ export interface LiveCountry {
 }
 
 export const LIVE_COUNTRIES: LiveCountry[] = [
+  { code: 'MX', name: 'México' },
   { code: 'US', name: 'United States' },
-  { code: 'ES', name: 'Spain' },
-  { code: 'MX', name: 'Mexico' },
-  { code: 'GB', name: 'United Kingdom' },
-  { code: 'CA', name: 'Canada' },
+  { code: 'ES', name: 'España' },
   { code: 'AR', name: 'Argentina' },
   { code: 'CO', name: 'Colombia' },
   { code: 'CL', name: 'Chile' },
-  { code: 'PE', name: 'Peru' },
-  { code: 'BR', name: 'Brazil' },
+  { code: 'PE', name: 'Perú' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'CA', name: 'Canada' },
+  { code: 'BR', name: 'Brasil' },
   { code: 'FR', name: 'France' },
   { code: 'DE', name: 'Germany' },
   { code: 'IT', name: 'Italy' },
-  { code: 'PT', name: 'Portugal' },
-  { code: 'NL', name: 'Netherlands' },
-  { code: 'SE', name: 'Sweden' },
-  { code: 'PL', name: 'Poland' },
-  { code: 'JP', name: 'Japan' },
-  { code: 'KR', name: 'South Korea' },
-  { code: 'AU', name: 'Australia' },
-  { code: 'IN', name: 'India' },
-  { code: 'TR', name: 'Turkey' },
-  { code: 'AE', name: 'United Arab Emirates' },
   { code: 'INT', name: 'International' },
 ];
 
+export const LIVE_CATEGORIES = [
+  { id: 'All', es: 'Todos', en: 'All' },
+  { id: 'Sports', es: 'Deportes', en: 'Sports' },
+  { id: 'Movies', es: 'Cine y Series', en: 'Movies' },
+  { id: 'Entertainment', es: 'Entretenimiento', en: 'Entertainment' },
+  { id: 'News', es: 'Noticias', en: 'News' },
+  { id: 'Kids', es: 'Infantil', en: 'Kids' },
+  { id: 'Music', es: 'Música', en: 'Music' },
+] as const;
+
 export async function detectIpCountry(): Promise<{ code: string; name: string }> {
   try {
-    const res = await fetch('https://get.geojs.io/v1/ip/country.json', { signal: AbortSignal.timeout(4000) });
+    const res = await fetch('https://get.geojs.io/v1/ip/country.json', { signal: AbortSignal.timeout(3500) });
     if (res.ok) {
       const data = (await res.json()) as { country?: string; name?: string };
       if (data.country && /^[A-Z]{2}$/.test(data.country)) {
@@ -57,11 +64,11 @@ export async function detectIpCountry(): Promise<{ code: string; name: string }>
       }
     }
   } catch {
-    // try fallback
+    // fallback
   }
 
   try {
-    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(4000) });
+    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(3500) });
     if (res.ok) {
       const data = (await res.json()) as { country_code?: string; country?: string };
       if (data.country_code && /^[A-Z]{2}$/.test(data.country_code)) {
@@ -69,38 +76,62 @@ export async function detectIpCountry(): Promise<{ code: string; name: string }>
       }
     }
   } catch {
-    // fallback to browser locale
+    // fallback
   }
 
-  const localeParts = (navigator.language || 'en-US').split('-');
+  const localeParts = (navigator.language || 'es-MX').split('-');
   const code = (localeParts[1] || 'US').toUpperCase();
   const found = LIVE_COUNTRIES.find((c) => c.code === code);
   return { code: found ? found.code : 'US', name: found?.name ?? 'United States' };
 }
 
-export function parseM3uPlaylist(m3u: string): { channels: LiveChannel[]; categories: string[] } {
-  const lines = m3u.split(/\r?\n/);
-  const channels: LiveChannel[] = [];
-  const categoriesSet = new Set<string>();
-  const seenUrls = new Set<string>();
+function normalizeCategory(raw: string): LiveChannel['category'] {
+  const s = raw.toLowerCase();
+  if (s.includes('sport') || s.includes('deport') || s.includes('football') || s.includes('soccer') || s.includes('racing')) {
+    return 'Sports';
+  }
+  if (s.includes('movie') || s.includes('cine') || s.includes('series') || s.includes('classic')) {
+    return 'Movies';
+  }
+  if (s.includes('news') || s.includes('notic')) {
+    return 'News';
+  }
+  if (s.includes('kid') || s.includes('animation') || s.includes('child') || s.includes('infantil')) {
+    return 'Kids';
+  }
+  if (s.includes('music') || s.includes('músic')) {
+    return 'Music';
+  }
+  if (s.includes('entertain') || s.includes('comedy') || s.includes('lifestyle') || s.includes('general')) {
+    return 'Entertainment';
+  }
+  return 'General';
+}
 
-  let currentMeta: { name: string; logo: string | null; category: string; id: string } | null = null;
+function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omit<LiveChannel, 'number'>[] {
+  const lines = m3u.split(/\r?\n/);
+  const out: Omit<LiveChannel, 'number'>[] = [];
+  let meta: { id: string; name: string; logo: string | null; category: LiveChannel['category'] } | null = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
 
     if (line.startsWith('#EXTINF:')) {
+      // Skip known geo-blocked or offline/non-24/7 entries
+      if (/\[geo-blocked\]|\[not 24\/7\]/i.test(line)) {
+        meta = null;
+        continue;
+      }
       const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
       const groupMatch = line.match(/group-title="([^"]*)"/i);
       const idMatch = line.match(/tvg-id="([^"]*)"/i);
       const commaIdx = line.lastIndexOf(',');
       const rawName = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : 'Live Channel';
-      const name = rawName.replace(/\s*\[[^\]]*\]\s*/g, ' ').trim();
-      const rawGroup = (groupMatch?.[1] || 'General').split(';')[0].trim() || 'General';
-      const category = rawGroup === 'Undefined' ? 'General' : rawGroup;
+      const name = rawName.replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s*\(\d+p\)\s*/gi, '').trim();
+      const category = forcedCategory ?? normalizeCategory(groupMatch?.[1] || '');
 
-      currentMeta = {
+      meta = {
         id: idMatch?.[1] || name,
         name,
         logo: logoMatch?.[1] || null,
@@ -109,38 +140,75 @@ export function parseM3uPlaylist(m3u: string): { channels: LiveChannel[]; catego
       continue;
     }
 
-    if (!line.startsWith('#') && currentMeta) {
-      // Prefer HTTPS HLS streams so WebViews/browsers don't block mixed content
-      if (line.startsWith('https://') && !seenUrls.has(line)) {
-        seenUrls.add(line);
-        categoriesSet.add(currentMeta.category);
-        channels.push({
-          id: `${currentMeta.id}-${channels.length}`,
-          name: currentMeta.name,
-          logo: currentMeta.logo,
-          category: currentMeta.category,
+    if (!line.startsWith('#') && meta) {
+      if (line.startsWith('https://')) {
+        out.push({
+          id: `${meta.id}-${out.length}`,
+          name: meta.name,
+          logo: meta.logo,
+          category: meta.category,
           url: line,
         });
       }
-      currentMeta = null;
+      meta = null;
     }
   }
 
-  return {
-    channels,
-    categories: ['All', ...[...categoriesSet].sort()],
-  };
+  return out;
 }
 
-export async function fetchLiveChannels(countryCode: string): Promise<{ channels: LiveChannel[]; categories: string[] }> {
+const CATEGORY_BASE_NUM: Record<LiveChannel['category'], number> = {
+  Entertainment: 101,
+  General: 151,
+  Movies: 201,
+  News: 301,
+  Sports: 501,
+  Kids: 601,
+  Music: 701,
+};
+
+export async function fetchLiveChannels(countryCode: string): Promise<{ channels: LiveChannel[] }> {
   const code = countryCode.toLowerCase();
-  const url =
+  const countryUrl =
     code === 'int'
       ? 'https://iptv-org.github.io/iptv/languages/eng.m3u'
       : `https://iptv-org.github.io/iptv/countries/${encodeURIComponent(code)}.m3u`;
 
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error(`Live TV unavailable for ${countryCode}`);
-  const text = await res.text();
-  return parseM3uPlaylist(text);
+  // Fetch country playlist + dedicated Sports & Movies playlists in parallel
+  const [countryRes, sportsRes, moviesRes] = await Promise.allSettled([
+    fetch(countryUrl, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : '')),
+    fetch('https://iptv-org.github.io/iptv/categories/sports.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
+      r.ok ? r.text() : '',
+    ),
+    fetch('https://iptv-org.github.io/iptv/categories/movies.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
+      r.ok ? r.text() : '',
+    ),
+  ]);
+
+  const rawCountry = countryRes.status === 'fulfilled' ? parseRawM3u(countryRes.value) : [];
+  const rawSports = sportsRes.status === 'fulfilled' ? parseRawM3u(sportsRes.value, 'Sports') : [];
+  const rawMovies = moviesRes.status === 'fulfilled' ? parseRawM3u(moviesRes.value, 'Movies') : [];
+
+  // Deduplicate by URL and channel name, prioritizing country channels first, then Sports & Movies
+  const seenUrls = new Set<string>();
+  const seenNames = new Set<string>();
+  const merged: Omit<LiveChannel, 'number'>[] = [];
+
+  for (const ch of [...rawCountry, ...rawSports.slice(0, 80), ...rawMovies.slice(0, 60)]) {
+    const normName = ch.name.toLowerCase();
+    if (seenUrls.has(ch.url) || seenNames.has(normName)) continue;
+    seenUrls.add(ch.url);
+    seenNames.add(normName);
+    merged.push(ch);
+  }
+
+  // Assign Megacable-style channel numbers grouped by category
+  const counters: Record<LiveChannel['category'], number> = { ...CATEGORY_BASE_NUM };
+  const numbered: LiveChannel[] = merged.map((ch) => {
+    const num = counters[ch.category]++;
+    return { ...ch, number: num };
+  });
+
+  numbered.sort((a, b) => a.number - b.number);
+  return { channels: numbered };
 }
