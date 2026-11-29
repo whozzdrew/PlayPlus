@@ -592,6 +592,7 @@ export function VideoPlayerModal({
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
               allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-presentation"
               referrerPolicy="no-referrer"
               allowFullScreen
               onLoad={() => {
