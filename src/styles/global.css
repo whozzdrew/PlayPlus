@@ -83,6 +83,18 @@ img {
   border-right: 1px solid var(--border-subtle);
 }
 
+.pp-shell.is-tauri .pp-rail {
+  padding-top: 42px;
+}
+
+.pp-drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+}
+
 .pp-logo {
   display: inline-flex;
   align-items: center;

@@ -31,7 +31,22 @@ import type {
 const BASE = 'https://www.filmpire.cc';
 const ROW_ORDER = ['trending_movies', 'trending_tv', 'popular_movies', 'popular_tv', 'top_rated_movies', 'top_rated_tv'];
 
+interface TauriInternals {
+  invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+function getTauriInvoke() {
+  return (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__?.invoke;
+}
+
 async function nativeGetText(path: string): Promise<string> {
+  const tauriInvoke = getTauriInvoke();
+  if (tauriInvoke) {
+    return await tauriInvoke<string>('filmpire_fetch', {
+      path,
+      accept: 'text/html,application/xhtml+xml',
+    });
+  }
   const res = await CapacitorHttp.get({
     url: `${BASE}${path}`,
     headers: {
@@ -44,6 +59,14 @@ async function nativeGetText(path: string): Promise<string> {
 }
 
 async function nativeGetJson<T>(path: string): Promise<T> {
+  const tauriInvoke = getTauriInvoke();
+  if (tauriInvoke) {
+    const text = await tauriInvoke<string>('filmpire_fetch', {
+      path,
+      accept: 'application/json',
+    });
+    return JSON.parse(text) as T;
+  }
   const res = await CapacitorHttp.get({
     url: `${BASE}${path}`,
     headers: {

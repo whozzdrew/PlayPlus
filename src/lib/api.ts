@@ -57,11 +57,15 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
+function isNativeOrDesktop(): boolean {
+  return Capacitor.isNativePlatform() || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
+}
+
 async function withNativeFallback<T>(path: string, fallback: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   try {
     return await request<T>(path, signal);
   } catch (err) {
-    if (Capacitor.isNativePlatform()) {
+    if (isNativeOrDesktop()) {
       return await fallback();
     }
     throw err;

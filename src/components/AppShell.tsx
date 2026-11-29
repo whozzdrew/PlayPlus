@@ -28,11 +28,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const initial = (activeProfile?.name || user?.email || 'P')[0]?.toUpperCase() ?? 'P';
+  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
   return (
-    <div className="pp-shell">
+    <div className={`pp-shell ${isTauri ? 'is-tauri' : ''}`}>
       {/* Desktop Left Rail */}
       <aside className="pp-rail" aria-label="Primary navigation">
+        <div data-tauri-drag-region className="pp-drag-strip" />
         <Link to="/" className="pp-logo">
           <span>Play</span>
           <span className="pp-logo-plus">+</span>
@@ -78,6 +80,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="pp-icon-btn"
+            onClick={() => navigate('/tv')}
+            title="TV Mode"
+            aria-label="TV Mode"
+          >
+            <TvIcon />
+          </button>
+          <button
+            type="button"
+            className="pp-icon-btn"
             onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
             title={lang === 'es' ? 'Switch to English' : 'Cambiar a Español'}
             aria-label="Language"
@@ -91,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Top Floating Bar */}
-      <header className="pp-topbar">
+      <header className="pp-topbar" data-tauri-drag-region>
         <Link to="/" className="pp-topbar-brand">
           <span>Play</span>
           <span className="pp-logo-plus">+</span>
