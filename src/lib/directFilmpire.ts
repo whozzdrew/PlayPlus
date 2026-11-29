@@ -13,7 +13,7 @@ import {
 } from '@shared/filmpire';
 import { FILTERS } from '@shared/filters';
 import { normalizeDetail, normalizeSeason, normalizeSummary, type RawMedia, type RawSeason } from '@shared/normalize';
-import { filmpireViewerProvider } from '@shared/playback';
+import { bingeAndEmbedApiProvider } from '@shared/playback';
 import type {
   ApiConfig,
   BrowseQuery,
@@ -190,7 +190,7 @@ export const directFilmpire = {
   },
 
   async playback(type: MediaType, id: number, opts: { season?: number; episode?: number; region?: string } = {}): Promise<PlaybackResponse> {
-    const sources = await filmpireViewerProvider.resolve({
+    const sources = await bingeAndEmbedApiProvider.resolve({
       type,
       id,
       season: opts.season ?? 1,

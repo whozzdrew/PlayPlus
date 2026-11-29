@@ -10,7 +10,7 @@ import { config } from './env.ts';
 import * as filmpire from './filmpire.ts';
 import { FILTERS } from './filters.ts';
 import { NotFoundError, UpstreamError, ValidationError } from './http.ts';
-import { licensedLibraryProvider, filmpireViewerProvider, resolvePlayback, type PlaybackProvider } from './playback.ts';
+import { licensedLibraryProvider, bingeAndEmbedApiProvider, resolvePlayback, type PlaybackProvider } from './playback.ts';
 import { readNewArrivals, readSyncedLists, runCatalogSync } from './sync.ts';
 import * as tmdb from './tmdb.ts';
 import type { ApiConfig, BrowseQuery, FeedRow, HomeFeed, MediaSummary, MediaType, PlaybackResponse, SearchMode } from './types.ts';
@@ -56,7 +56,7 @@ function cacheHeaders(c: Context, seconds: number) {
 function playbackProviders(): PlaybackProvider[] {
   const list: PlaybackProvider[] = [];
   if (db) list.push(licensedLibraryProvider(db));
-  list.push(filmpireViewerProvider);
+  list.push(bingeAndEmbedApiProvider);
   return list;
 }
 
@@ -172,13 +172,78 @@ export function createApp() {
 
   api.get('/search', async (c) => {
     const q = (c.req.query('q') ?? '').trim();
-    if (q.length < 2) throw new ValidationError('Query must be at least 2 characters');
+    if (q.length < 1) throw new ValidationError('Query must be at least 1 character');
     if (q.length > 200) throw new ValidationError('Query too long');
     const mode: SearchMode = c.req.query('mode') === 'keyword' ? 'keyword' : 'title';
     const page = parsePage(c.req.query('page'));
+
+    // Support direct TMDB numeric ID lookup
+    if (/^\d{1,8}$/.test(q) && page === 1) {
+      const numId = Number(q);
+      const [movieRes, tvRes] = await Promise.allSettled([
+        filmpire.fetchDetail('movie', numId),
+        filmpire.fetchDetail('tv', numId),
+      ]);
+      const direct: MediaSummary[] = [];
+      for (const r of [movieRes, tvRes]) {
+        if (r.status === 'fulfilled' && r.value) {
+          direct.push({
+            id: r.value.id,
+            type: r.value.type,
+            title: r.value.title,
+            overview: r.value.overview,
+            posterPath: r.value.posterPath,
+            backdropPath: r.value.backdropPath,
+            releaseDate: r.value.releaseDate,
+            year: r.value.year,
+            rating: r.value.rating,
+            voteCount: r.value.voteCount,
+            genreIds: r.value.genres.map((g) => g.id),
+          });
+        }
+      }
+      if (direct.length > 0) {
+        return c.json({ page: 1, totalPages: 1, totalResults: direct.length, hasMore: false, results: direct });
+      }
+    }
+
     const res = await cache.wrap(`search:${mode}:${page}:${q.toLowerCase()}`, TTL.search, () => filmpire.search(q, mode, page));
     cacheHeaders(c, TTL.search);
     return c.json(res);
+  });
+
+  api.get('/admin/status', async (c) => {
+    const baseProviders = [
+      { id: 'bingeapi', name: 'BingeAPI', url: 'https://bingeapi.st', docs: 'https://bingeapi.com/docs/', catalogListingApi: false },
+      { id: 'embed-api-stream', name: 'Embed API Stream', url: 'https://watch.embed-api.stream', docs: 'https://watch.embed-api.stream/', catalogListingApi: false },
+    ];
+    if (!db) {
+      return c.json({
+        catalogDb: false,
+        totals: { total: 0, movies: 0, series: 0, sources: 0 },
+        lastSync: null,
+        providers: baseProviders,
+      });
+    }
+    const [totalRes, moviesRes, tvRes, sourcesRes, syncRes] = await Promise.all([
+      db.from('media_items').select('*', { count: 'exact', head: true }),
+      db.from('media_items').select('*', { count: 'exact', head: true }).eq('media_type', 'movie'),
+      db.from('media_items').select('*', { count: 'exact', head: true }).eq('media_type', 'tv'),
+      db.from('playback_sources').select('*', { count: 'exact', head: true }),
+      db.from('catalog_sync_runs').select('*').order('started_at', { ascending: false }).limit(5),
+    ]);
+    return c.json({
+      catalogDb: true,
+      totals: {
+        total: totalRes.count ?? 0,
+        movies: moviesRes.count ?? 0,
+        series: tvRes.count ?? 0,
+        sources: sourcesRes.count ?? 0,
+      },
+      lastSync: syncRes.data?.[0] ?? null,
+      recentSyncs: syncRes.data ?? [],
+      providers: baseProviders,
+    });
   });
 
   api.get('/title/:type/:id', async (c) => {

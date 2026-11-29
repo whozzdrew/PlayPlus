@@ -55,11 +55,8 @@ export function VideoPlayerModal({
   const [embedFocused, setEmbedFocused] = useState(false);
 
   const sources = playback?.sources ?? [];
-  const defaultTvIndex = startFullscreen
-    ? Math.max(0, sources.findIndex((s) => s.id === 'vidcore-server'))
-    : 0;
   const [userSourceIndex, setUserSourceIndex] = useState<number | null>(null);
-  const activeSourceIndex = userSourceIndex ?? defaultTvIndex;
+  const activeSourceIndex = userSourceIndex ?? 0;
   const activeSource: PlaybackSource | null = sources[activeSourceIndex] ?? sources[0] ?? null;
   const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
   const [hudVisible, setHudVisible] = useState(true);
@@ -127,33 +124,6 @@ export function VideoPlayerModal({
     [episode, episodeTitle, media.backdropPath, media.id, media.posterPath, media.title, media.type, saveProgress, season, stillPath],
   );
 
-  // Record embed playback into Continue Watching / History immediately and listen for postMessage progress
-  useEffect(() => {
-    if (!activeSource || activeSource.kind !== 'embed' || isRetrying || hasPermanentError) return;
-    if (!recordedEmbedRef.current) {
-      recordedEmbedRef.current = true;
-      const estimatedDuration = (media.runtime && media.runtime > 0 ? media.runtime : 90) * 60;
-      const initialPos = startAtSeconds > 35 ? startAtSeconds : 45;
-      persistProgress(initialPos, estimatedDuration, false);
-    }
-
-    const onMessage = (event: MessageEvent) => {
-      try {
-        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (data?.type === 'PLAYER_EVENT' && data?.data) {
-          const { currentTime: ct, duration: dur } = data.data as { currentTime?: number; duration?: number };
-          if (typeof ct === 'number' && typeof dur === 'number' && dur > 0 && ct > 30) {
-            persistProgress(ct, dur);
-          }
-        }
-      } catch {
-        // ignore unrelated postMessages
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [activeSource, hasPermanentError, isRetrying, media.runtime, persistProgress, startAtSeconds]);
-
   const handleSourceFailure = useCallback(() => {
     if (activeSourceIndex + 1 < sources.length) {
       setUserSourceIndex(activeSourceIndex + 1);
@@ -167,6 +137,53 @@ export function VideoPlayerModal({
       setCountdown(RETRY_SECONDS);
     }
   }, [activeSourceIndex, retryCount, sources.length]);
+
+  // Record embed playback into Continue Watching / History immediately and listen for postMessage progress
+  useEffect(() => {
+    if (!activeSource || activeSource.kind !== 'embed' || isRetrying || hasPermanentError) return;
+    if (!recordedEmbedRef.current) {
+      recordedEmbedRef.current = true;
+      const estimatedDuration = (media.runtime && media.runtime > 0 ? media.runtime : 90) * 60;
+      const initialPos = startAtSeconds > 35 ? startAtSeconds : 45;
+      persistProgress(initialPos, estimatedDuration, false);
+    }
+
+    const onMessage = (event: MessageEvent) => {
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (data?.source === 'bingeapi_player') {
+          if (data.event === 'duration' && typeof data.info === 'number' && data.info > 0) {
+            setDuration(data.info);
+          } else if (data.event === 'time' && typeof data.info === 'number') {
+            setCurrentTime(data.info);
+            if (data.info - lastSavedRef.current >= 5 && duration > 0) {
+              lastSavedRef.current = data.info;
+              persistProgress(data.info, duration);
+            }
+          } else if (data.event === 'play') {
+            setPlaying(true);
+          } else if (data.event === 'pause') {
+            setPlaying(false);
+          } else if (data.event === 'ended' && duration > 0) {
+            persistProgress(duration, duration, true);
+          } else if (data.event === 'error' && String(data.info || '').toLowerCase().includes('no sources')) {
+            handleSourceFailure();
+          }
+          return;
+        }
+        if (data?.type === 'PLAYER_EVENT' && data?.data) {
+          const { currentTime: ct, duration: dur } = data.data as { currentTime?: number; duration?: number };
+          if (typeof ct === 'number' && typeof dur === 'number' && dur > 0 && ct > 30) {
+            persistProgress(ct, dur);
+          }
+        }
+      } catch {
+        // ignore unrelated postMessages
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeSource, duration, handleSourceFailure, hasPermanentError, isRetrying, media.runtime, persistProgress, startAtSeconds]);
 
   useEffect(() => {
     if (!isRetrying) return;

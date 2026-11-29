@@ -3,8 +3,9 @@
  *
  * Provides streams via:
  * 1. Database-registered licensed sources (if configured).
- * 2. Filmpire webviewer player servers (ad-shielded sandboxed embed providers:
- *    VidLink, Embos, VidCore, VidApi).
+ * 2. BingeAPI (https://bingeapi.com/docs/) — primary embed player (12 servers,
+ *    up to 4K, 40+ subtitle languages, postMessage JS API, zero ads).
+ * 3. Embed API Stream (https://watch.embed-api.stream/) — fallback embed player.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MediaType, PlaybackSource } from './types.ts';
@@ -53,63 +54,41 @@ export function licensedLibraryProvider(db: SupabaseClient): PlaybackProvider {
 }
 
 /**
- * Filmpire webviewer host providers (ad-shielded sandboxed embeds).
- * Matches Filmpire's server list with fallbacks.
+ * Official BingeAPI + Embed API Stream playback providers.
+ * Both resolve any TMDB/IMDb title on demand via documented iframe endpoints.
  */
-export const filmpireViewerProvider: PlaybackProvider = {
-  id: 'filmpire-hosts',
+export const bingeAndEmbedApiProvider: PlaybackProvider = {
+  id: 'bingeapi-embed-api',
   async resolve(req) {
     const { type, id, season, episode } = req;
     const s = season || 1;
     const e = episode || 1;
+    const bingeParams =
+      'theme=dark&color=ffffff&autoplay=1&title=0&pause_overlay=0&right_click=0&servers=80,87,94,84,88,81,85,86,93,82,92,91';
 
     const sources: PlaybackSource[] = [
       {
-        id: 'embos-server',
-        provider: 'Server 1 (Embos)',
+        id: 'bingeapi-server',
+        provider: 'Server 1 (BingeAPI)',
         kind: 'embed',
         url:
           type === 'movie'
-            ? `https://emboser.com/movie/?mid=${id}`
-            : `https://emboser.com/tv/?mid=${id}&s=${s}&e=${e}`,
-        label: 'HD',
-        license: 'Streaming Host',
+            ? `https://bingeapi.st/embed/movie/${id}?${bingeParams}`
+            : `https://bingeapi.st/embed/tv/${id}/${s}/${e}?${bingeParams}`,
+        label: '4K / Auto',
+        license: 'BingeAPI',
         subtitles: [],
       },
       {
-        id: 'vidlink-server',
-        provider: 'Server 2 (VidLink)',
+        id: 'embed-api-stream-server',
+        provider: 'Server 2 (Embed API Stream)',
         kind: 'embed',
         url:
           type === 'movie'
-            ? `https://vidlink.pro/movie/${id}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&subtitles=false`
-            : `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&subtitles=false`,
-        label: '1080p',
-        license: 'Streaming Host',
-        subtitles: [],
-      },
-      {
-        id: 'vidcore-server',
-        provider: 'Server 3 (VidCore)',
-        kind: 'embed',
-        url:
-          type === 'movie'
-            ? `https://vidcore.io/movie/${id}`
-            : `https://vidcore.io/tv/${id}/${s}/${e}`,
-        label: 'HD',
-        license: 'Streaming Host',
-        subtitles: [],
-      },
-      {
-        id: 'vidapi-server',
-        provider: 'Server 4 (VidApi)',
-        kind: 'embed',
-        url:
-          type === 'movie'
-            ? `https://vidapi.site/embed/movie/${id}`
-            : `https://vidapi.site/embed/tv/${id}/${s}/${e}`,
-        label: 'Auto',
-        license: 'Streaming Host',
+            ? `https://watch.embed-api.stream/embed/movie/${id}`
+            : `https://watch.embed-api.stream/embed/tv/${id}/${s}/${e}`,
+        label: 'HD / Auto',
+        license: 'Embed API Stream',
         subtitles: [],
       },
     ];

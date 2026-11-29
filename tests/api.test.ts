@@ -22,8 +22,8 @@ describe('Play+ API routes', () => {
     expect(body.filters.movie.genres.length).toBeGreaterThan(10);
   });
 
-  it('GET /api/search rejects short queries with 400', async () => {
-    const res = await app.request('/api/search?q=a');
+  it('GET /api/search rejects empty queries with 400', async () => {
+    const res = await app.request('/api/search?q=');
     expect(res.status).toBe(400);
   });
 
@@ -32,11 +32,12 @@ describe('Play+ API routes', () => {
     expect(res.status).toBe(401);
   });
 
-  it('GET /api/title/movie/27205/playback returns structured response', async () => {
+  it('GET /api/title/movie/27205/playback returns BingeAPI and Embed API Stream sources', async () => {
     const res = await app.request('/api/title/movie/27205/playback');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { available: boolean; sources: unknown[] };
-    expect(typeof body.available).toBe('boolean');
-    expect(Array.isArray(body.sources)).toBe(true);
+    const body = (await res.json()) as { available: boolean; sources: Array<{ id: string; url: string }> };
+    expect(body.available).toBe(true);
+    expect(body.sources.some((s) => s.id === 'bingeapi-server' && s.url.includes('bingeapi.st/embed/movie/27205'))).toBe(true);
+    expect(body.sources.some((s) => s.id === 'embed-api-stream-server' && s.url.includes('watch.embed-api.stream/embed/movie/27205'))).toBe(true);
   });
 });
