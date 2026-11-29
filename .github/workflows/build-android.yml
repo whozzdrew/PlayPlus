@@ -9,6 +9,9 @@ concurrency:
   group: android-apk-build-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-android-apk:
     name: Build PlayPlus-Android.apk
@@ -61,3 +64,10 @@ jobs:
           path: build/android/PlayPlus-Android.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish direct APK to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Play+ Latest Builds" --notes "Builds automáticos de Play+." || true
+          gh release upload latest build/android/PlayPlus-Android.apk --clobber
