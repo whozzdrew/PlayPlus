@@ -2,10 +2,21 @@ import type { MediaDetail, PlaybackResponse, PlaybackSource } from '@shared/type
 import Hls from 'hls.js';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatDurationSeconds } from '@/lib/media';
+import { formatDurationSeconds, formatRuntime } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { useLibrary } from '@/state/useLibrary';
-import { ArrowLeftIcon, CloseIcon, FullscreenIcon, PauseIcon, PlayIcon, VolumeIcon } from './Icons';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CloseIcon,
+  FullscreenIcon,
+  HeartIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  StarIcon,
+  VolumeIcon,
+} from './Icons';
 
 interface VideoPlayerModalProps {
   media: MediaDetail;
@@ -33,8 +44,8 @@ export function VideoPlayerModal({
   startAtSeconds = 0,
   onClose,
 }: VideoPlayerModalProps) {
-  const { copy } = useAuth();
-  const { saveProgress } = useLibrary();
+  const { copy, lang } = useAuth();
+  const { saveProgress, isInList, toggleList } = useLibrary();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -42,6 +53,7 @@ export function VideoPlayerModal({
   const sources = playback?.sources ?? [];
   const [activeSourceIndex, setActiveSourceIndex] = useState(0);
   const activeSource: PlaybackSource | null = sources[activeSourceIndex] ?? sources[0] ?? null;
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -130,17 +142,39 @@ export function VideoPlayerModal({
     setActiveSourceIndex(0);
   }, [isRetrying, countdown]);
 
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (next && containerRef.current?.requestFullscreen) {
+        containerRef.current.requestFullscreen().catch(() => undefined);
+      } else if (!next && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => undefined);
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (isFullscreen) setIsFullscreen(false);
+        else onClose();
+      }
       if (!videoRef.current || activeSource?.kind === 'embed') return;
       if (e.key === ' ') {
         e.preventDefault();
         if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
         else videoRef.current.pause();
       } else if (e.key === 'f' || e.key === 'F') {
-        if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-        else containerRef.current?.requestFullscreen().catch(() => undefined);
+        toggleFullscreen();
       } else if (e.key === 'm' || e.key === 'M') {
         videoRef.current.muted = !videoRef.current.muted;
         setMuted(videoRef.current.muted);
@@ -152,7 +186,7 @@ export function VideoPlayerModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeSource?.kind, onClose]);
+  }, [activeSource?.kind, isFullscreen, onClose, toggleFullscreen]);
 
   useEffect(() => {
     if (!activeSource || activeSource.kind === 'embed' || !videoRef.current) return;
@@ -221,24 +255,22 @@ export function VideoPlayerModal({
     setMuted(v.muted);
   };
 
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    else containerRef.current?.requestFullscreen().catch(() => undefined);
-  };
+  const inWatchlist = isInList(media.type, media.id, 'watchlist');
+  const isFavorite = isInList(media.type, media.id, 'favorite');
 
   return (
     <motion.div
       ref={containerRef}
-      className="pp-modal-backdrop"
+      className={`pp-modal-backdrop ${isFullscreen ? 'is-fullscreen' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={media.title}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22 }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 16 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
     >
-      {/* Full-screen theater top bar */}
+      {/* Top Bar */}
       <header className="pp-player-header">
         <button type="button" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
           <ArrowLeftIcon />
@@ -253,38 +285,27 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
+        <button
+          type="button"
+          className="pp-icon-btn"
+          onClick={toggleFullscreen}
+          aria-label="Fullscreen"
+          title={lang === 'es' ? 'Pantalla completa' : 'Fullscreen'}
+        >
+          <FullscreenIcon />
+        </button>
         <button type="button" className="pp-icon-btn" onClick={onClose} aria-label={copy.actions.close}>
           <CloseIcon />
         </button>
       </header>
 
-      {/* Clean server switcher pills */}
-      {sources.length > 1 && !isRetrying && !hasPermanentError && (
-        <div className="pp-server-pills">
-          {sources.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`pp-server-pill ${idx === activeSourceIndex ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveSourceIndex(idx);
-                setIsRetrying(false);
-                setHasPermanentError(false);
-              }}
-            >
-              {s.provider}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Edge-to-edge full-screen stage */}
+      {/* 16:9 Netflix-style Video Stage (expands to full height when fullscreen is toggled) */}
       <div className="pp-player-stage">
         {loading ? (
           <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Conectando servidor…</div>
         ) : hasPermanentError ? (
           <div style={{ textAlign: 'center', padding: 28, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
               Content Temporarily Unavailable, please check in a minute
             </div>
             <button
@@ -301,7 +322,7 @@ export function VideoPlayerModal({
           </div>
         ) : isRetrying ? (
           <div style={{ textAlign: 'center', padding: 28, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-silver)' }}>
+            <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-silver)' }}>
               Content Temporarily Unavailable Retrying in {countdown} seconds
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -387,6 +408,75 @@ export function VideoPlayerModal({
           )
         ) : (
           <div style={{ color: 'var(--text-secondary)' }}>Content Temporarily Unavailable, please check in a minute</div>
+        )}
+      </div>
+
+      {/* Server switcher pills */}
+      {sources.length > 1 && !isRetrying && !hasPermanentError && (
+        <div className="pp-server-pills">
+          {sources.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`pp-server-pill ${idx === activeSourceIndex ? 'is-active' : ''}`}
+              onClick={() => {
+                setActiveSourceIndex(idx);
+                setIsRetrying(false);
+                setHasPermanentError(false);
+              }}
+            >
+              {s.provider}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Netflix-style Details & Controls Sheet below the 16:9 player (hidden when fullscreen) */}
+      <div className="pp-player-details">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>{media.title}</h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-silver)' }}>
+            {media.rating && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+                <StarIcon style={{ color: 'var(--accent-rating)' }} />
+                {media.rating.toFixed(1)}
+              </span>
+            )}
+            {media.year && <span>{media.year}</span>}
+            {formatRuntime(media.runtime) && <span>{formatRuntime(media.runtime)}</span>}
+            <span className="pp-badge">HD</span>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className="pp-btn-primary pp-btn-sm" onClick={toggleFullscreen}>
+            <FullscreenIcon style={{ width: 15, height: 15 }} />
+            <span>{lang === 'es' ? 'Pantalla completa' : 'Fullscreen'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`pp-btn-secondary pp-btn-sm ${inWatchlist ? 'is-active' : ''}`}
+            onClick={() => toggleList.mutate({ media, list: 'watchlist' })}
+          >
+            {inWatchlist ? <CheckIcon /> : <PlusIcon />}
+            <span>{inWatchlist ? copy.actions.inList : copy.actions.addToList}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`pp-btn-secondary pp-btn-sm ${isFavorite ? 'is-active' : ''}`}
+            onClick={() => toggleList.mutate({ media, list: 'favorite' })}
+          >
+            <HeartIcon filled={isFavorite} />
+            <span>{copy.actions.favorite}</span>
+          </button>
+        </div>
+
+        {media.overview && (
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
+            {media.overview}
+          </p>
         )}
       </div>
     </motion.div>
