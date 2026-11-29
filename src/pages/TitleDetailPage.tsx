@@ -36,8 +36,13 @@ export function TitleDetailPage() {
 
   const detail = detailQuery.data;
 
-  // Seasons for TV
-  const defaultSeason = detail?.initialSeason?.seasonNumber ?? detail?.seasons.find((s) => s.seasonNumber > 0)?.seasonNumber ?? 1;
+  // Seasons for TV (prefer Season 1 over Specials)
+  const firstRegularSeason = detail?.seasons.find((s) => s.seasonNumber > 0)?.seasonNumber;
+  const defaultSeason =
+    firstRegularSeason ??
+    detail?.initialSeason?.seasonNumber ??
+    detail?.seasons[0]?.seasonNumber ??
+    1;
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   useEffect(() => {
     if (detail?.type === 'tv') setSelectedSeason(defaultSeason);
@@ -282,7 +287,7 @@ export function TitleDetailPage() {
         </div>
       </section>
 
-      {/* Episodes (TV Series) */}
+      {/* Episodes (TV Series — Netflix-style compact rows) */}
       {detail.type === 'tv' && detail.seasons.length > 0 && (
         <section className="pp-section">
           <div className="pp-section-head">
@@ -301,7 +306,7 @@ export function TitleDetailPage() {
             </select>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
+          <div className="pp-episode-list">
             {(seasonQuery.data?.episodes ?? []).map((ep) => {
               const epProg = progress.find(
                 (p) => p.media_type === 'tv' && p.media_id === detail.id && p.season === ep.seasonNumber && p.episode === ep.episodeNumber,
@@ -312,46 +317,33 @@ export function TitleDetailPage() {
                   key={ep.id}
                   type="button"
                   onClick={() => openPlay(ep)}
-                  className="pp-panel"
-                  style={{ padding: 0, overflow: 'hidden', textAlign: 'left', display: 'flex', flexDirection: 'column' }}
+                  className="pp-episode-row"
                 >
-                  <div style={{ position: 'relative', aspectRatio: '16 / 9', background: '#090a0d', width: '100%' }}>
+                  <div className="pp-episode-thumb">
                     {ep.stillPath && (
                       <img
                         src={backdropUrl(ep.stillPath, 'w780') ?? ''}
                         alt={ep.name}
                         loading="lazy"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
                     )}
+                    <span className="pp-episode-play">
+                      <PlayIcon style={{ width: 12, height: 12 }} />
+                    </span>
                     {pct > 0 && (
                       <div className="pp-progress-track">
                         <div className="pp-progress-fill" style={{ width: `${Math.min(100, pct)}%` }} />
                       </div>
                     )}
                   </div>
-                  <div style={{ padding: '12px 14px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
-                      <span>
-                        E{ep.episodeNumber}
+                  <div className="pp-episode-info">
+                    <div className="pp-episode-top">
+                      <span className="pp-episode-title">
+                        {ep.episodeNumber}. {ep.name}
                       </span>
-                      {ep.runtime && <span>{ep.runtime} min</span>}
+                      {ep.runtime && <span className="pp-episode-runtime">{ep.runtime}m</span>}
                     </div>
-                    <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{ep.name}</div>
-                    {ep.overview && (
-                      <div
-                        style={{
-                          fontSize: 12.5,
-                          color: 'var(--text-secondary)',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {ep.overview}
-                      </div>
-                    )}
+                    {ep.overview && <p className="pp-episode-desc">{ep.overview}</p>}
                   </div>
                 </button>
               );
