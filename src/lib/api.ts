@@ -134,9 +134,12 @@ export const api = {
     p.set('preferred_provider', prefs.preferredProvider);
     if (prefs.lastProvider) p.set('last_provider', prefs.lastProvider);
     const qs = p.toString();
-    return withNativeFallback<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`, () =>
-      directFilmpire.playback(type, id, opts),
-    );
+    return request<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`).catch((err) => {
+      if (isNativeOrDesktop() || (err instanceof ApiError && err.status === 404)) {
+        return directFilmpire.playback(type, id, { ...opts, preferences: prefs });
+      }
+      throw err;
+    });
   },
   providers: () => request<{ providers: ProviderDescriptor[] }>('/providers'),
   testProvider: async (id: string) => {

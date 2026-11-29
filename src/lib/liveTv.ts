@@ -8,7 +8,16 @@
  *   to the top and dead/inactive channels sink to the bottom.
  */
 
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+
 export type ChannelStatus = 'checking' | 'active' | 'inactive';
+
+export interface EpgProgram {
+  title: string;
+  desc?: string;
+  start: number;
+  stop: number;
+}
 
 export interface LiveChannel {
   id: string;
@@ -19,13 +28,7 @@ export interface LiveChannel {
   category: 'Sports' | 'Movies' | 'News' | 'Entertainment' | 'Kids' | 'Music' | 'General';
   url: string;
   status: ChannelStatus;
-}
-
-export interface EpgProgram {
-  title: string;
-  desc?: string;
-  start: number;
-  stop: number;
+  programs?: EpgProgram[];
 }
 
 export interface LiveCountry {
@@ -59,6 +62,33 @@ export const LIVE_CATEGORIES = [
   { id: 'Kids', es: 'Infantil', en: 'Kids' },
   { id: 'Music', es: 'Música', en: 'Music' },
 ] as const;
+
+interface TauriInternals {
+  invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+function getTauriInvoke() {
+  return (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__?.invoke;
+}
+
+async function fetchTextCorsSafe(url: string, timeoutMs = 12000): Promise<string> {
+  const tauriInvoke = getTauriInvoke();
+  if (tauriInvoke) {
+    return await tauriInvoke<string>('http_get_text', { url });
+  }
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.get({
+      url,
+      headers: { Accept: 'application/xml,text/xml,application/json,text/plain,*/*' },
+      connectTimeout: timeoutMs,
+      readTimeout: timeoutMs,
+    });
+    if (res.status < 200 || res.status >= 300) return '';
+    return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  }
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  return res.ok ? await res.text() : '';
+}
 
 export async function detectIpCountry(): Promise<{ code: string; name: string }> {
   try {
@@ -96,19 +126,19 @@ function normalizeCategory(raw: string): LiveChannel['category'] {
   if (s.includes('sport') || s.includes('deport') || s.includes('football') || s.includes('soccer') || s.includes('racing')) {
     return 'Sports';
   }
-  if (s.includes('movie') || s.includes('cine') || s.includes('series') || s.includes('classic')) {
+  if (s.includes('movie') || s.includes('cine') || s.includes('pelíc') || s.includes('pelic') || s.includes('series') || s.includes('classic') || s.includes('drama') || s.includes('action') || s.includes('acción') || s.includes('comedy') || s.includes('comedia') || s.includes('sci-fi') || s.includes('terror') || s.includes('horror') || s.includes('thriller')) {
     return 'Movies';
   }
   if (s.includes('news') || s.includes('notic')) {
     return 'News';
   }
-  if (s.includes('kid') || s.includes('animation') || s.includes('child') || s.includes('infantil')) {
+  if (s.includes('kid') || s.includes('animation') || s.includes('anime') || s.includes('child') || s.includes('infantil')) {
     return 'Kids';
   }
   if (s.includes('music') || s.includes('músic')) {
     return 'Music';
   }
-  if (s.includes('entertain') || s.includes('comedy') || s.includes('lifestyle') || s.includes('general')) {
+  if (s.includes('entertain') || s.includes('entreten') || s.includes('lifestyle') || s.includes('reality') || s.includes('game') || s.includes('curiosity') || s.includes('document') || s.includes('general')) {
     return 'Entertainment';
   }
   return 'General';
@@ -163,6 +193,107 @@ function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omi
   return out;
 }
 
+interface PlutoTimeline {
+  title?: string;
+  start?: string;
+  stop?: string;
+  episode?: { description?: string; name?: string };
+}
+
+interface PlutoChannel {
+  _id?: string;
+  slug?: string;
+  name?: string;
+  number?: number;
+  category?: string;
+  isStitched?: boolean;
+  colorLogoPNG?: { path?: string };
+  logo?: { path?: string };
+  stitched?: { urls?: Array<{ type?: string; url?: string }> };
+  timelines?: PlutoTimeline[];
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function personalizePlutoUrl(rawUrl: string, deviceId: string, sid: string): string {
+  try {
+    const u = new URL(rawUrl);
+    u.searchParams.set('appName', 'web');
+    u.searchParams.set('appVersion', 'unknown');
+    u.searchParams.set('deviceType', 'web');
+    u.searchParams.set('deviceMake', 'Chrome');
+    u.searchParams.set('deviceModel', 'web');
+    u.searchParams.set('deviceDNT', '0');
+    u.searchParams.set('deviceId', deviceId);
+    u.searchParams.set('sid', sid);
+    u.searchParams.set('serverSideAds', 'false');
+    u.searchParams.set('includeExtendedEvents', 'false');
+    return u.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+async function fetchPlutoChannels(): Promise<Omit<LiveChannel, 'number' | 'status'>[]> {
+  try {
+    const now = Date.now();
+    const start = new Date(now - 60 * 60_000).toISOString();
+    const stop = new Date(now + 6 * 3600_000).toISOString();
+    const url = `https://api.pluto.tv/v2/channels?start=${encodeURIComponent(start)}&stop=${encodeURIComponent(stop)}`;
+    const rawText = await fetchTextCorsSafe(url, 9000);
+    if (!rawText) return [];
+    const data = JSON.parse(rawText) as PlutoChannel[];
+    if (!Array.isArray(data)) return [];
+
+    const deviceId = makeUuid();
+    const sid = makeUuid();
+    const out: Omit<LiveChannel, 'number' | 'status'>[] = [];
+
+    for (const ch of data) {
+      const hlsUrl = ch.stitched?.urls?.find((u) => u.url && u.url.includes('.m3u8'))?.url;
+      if (!ch.isStitched || !hlsUrl || !ch.name) continue;
+
+      const programs: EpgProgram[] = [];
+      for (const tl of ch.timelines ?? []) {
+        const s = tl.start ? Date.parse(tl.start) : 0;
+        const e = tl.stop ? Date.parse(tl.stop) : 0;
+        if (!tl.title || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) continue;
+        const epName = tl.episode?.name && tl.episode.name !== tl.title ? ` — ${tl.episode.name}` : '';
+        programs.push({
+          title: `${tl.title}${epName}`,
+          desc: tl.episode?.description,
+          start: s,
+          stop: e,
+        });
+      }
+      programs.sort((a, b) => a.start - b.start);
+
+      out.push({
+        id: `pluto-${ch._id || ch.slug || out.length}`,
+        tvgId: ch.slug || ch._id || ch.name,
+        name: ch.name.trim(),
+        logo: ch.colorLogoPNG?.path || ch.logo?.path || null,
+        category: normalizeCategory(ch.category || ''),
+        url: personalizePlutoUrl(hlsUrl, deviceId, sid),
+        programs,
+      });
+    }
+
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 const CATEGORY_BASE_NUM: Record<LiveChannel['category'], number> = {
   Entertainment: 101,
   General: 151,
@@ -182,7 +313,8 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
 
   const isSpanish = ['mx', 'es', 'ar', 'co', 'cl', 'pe'].includes(code);
 
-  const [countryRes, spaRes] = await Promise.allSettled([
+  const [plutoRes, countryRes, spaRes] = await Promise.allSettled([
+    fetchPlutoChannels(),
     fetch(countryUrl, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : '')),
     isSpanish
       ? fetch('https://iptv-org.github.io/iptv/languages/spa.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
@@ -191,6 +323,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
       : Promise.resolve(''),
   ]);
 
+  const plutoChannels = plutoRes.status === 'fulfilled' ? plutoRes.value : [];
   const rawCountry = countryRes.status === 'fulfilled' ? parseRawM3u(countryRes.value) : [];
   const rawSpaSportsMovies =
     spaRes.status === 'fulfilled' && spaRes.value
@@ -201,7 +334,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
   const seenNames = new Set<string>();
   const merged: Omit<LiveChannel, 'number' | 'status'>[] = [];
 
-  for (const ch of [...rawCountry, ...rawSpaSportsMovies]) {
+  for (const ch of [...rawCountry, ...plutoChannels, ...rawSpaSportsMovies]) {
     const normName = ch.name.toLowerCase();
     if (seenUrls.has(ch.url) || seenNames.has(normName)) continue;
     seenUrls.add(ch.url);
@@ -213,7 +346,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
   const numbered: LiveChannel[] = merged.map((ch) => ({
     ...ch,
     number: counters[ch.category]++,
-    status: 'checking',
+    status: ch.programs && ch.programs.length > 0 ? 'active' : 'checking',
   }));
 
   numbered.sort((a, b) => a.number - b.number);
@@ -232,11 +365,17 @@ export async function checkStreamAlive(url: string): Promise<boolean> {
   }
 }
 
-export function sortChannelsByStatus(channels: LiveChannel[]): LiveChannel[] {
+export function sortChannelsByStatus(channels: LiveChannel[], epg?: EpgIndex, nowMs = Date.now()): LiveChannel[] {
   const rank: Record<ChannelStatus, number> = { active: 0, checking: 1, inactive: 2 };
   return [...channels].sort((a, b) => {
     const dr = rank[a.status] - rank[b.status];
-    return dr !== 0 ? dr : a.number - b.number;
+    if (dr !== 0) return dr;
+    if (epg) {
+      const aHas = Boolean(getChannelPrograms(epg, a, nowMs).current) ? 0 : 1;
+      const bHas = Boolean(getChannelPrograms(epg, b, nowMs).current) ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+    }
+    return a.number - b.number;
   });
 }
 
@@ -261,18 +400,48 @@ function parseXmltvDate(raw: string): number {
 function normEpgKey(raw: string): string {
   return decodeXmlEntities(raw)
     .toLowerCase()
+    .replace(/@[a-z0-9+-]+$/i, '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s*\[[^\]]*\]\s*/g, ' ')
+    .replace(/^[a-z]{2}\s*[-:]\s*/i, '')
     .replace(/\.[a-z]{2,3}$/i, '')
     .replace(/[^a-z0-9]/g, '');
 }
 
 export type EpgIndex = Record<string, EpgProgram[]>;
 
+async function fetchXmltvText(countryCode: string): Promise<string> {
+  const targetCode = countryCode === 'int' ? 'us' : countryCode;
+  const directUrl = `https://iptv-epg.org/files/epg-${encodeURIComponent(targetCode)}.xml`;
+
+  // Native (Capacitor Android/iOS) or Desktop (Tauri): no CORS restrictions
+  if (Capacitor.isNativePlatform() || Boolean(getTauriInvoke())) {
+    const txt = await fetchTextCorsSafe(directUrl, 12000).catch(() => '');
+    if (txt) return txt;
+  }
+
+  // Web: try local/backend proxy first, then direct fetch
+  try {
+    const proxyRes = await fetch(`/api/epg/${encodeURIComponent(targetCode)}`, { signal: AbortSignal.timeout(10000) });
+    if (proxyRes.ok) {
+      const txt = await proxyRes.text();
+      if (txt.includes('<programme')) return txt;
+    }
+  } catch {
+    // fallback
+  }
+
+  return await fetch(directUrl, { signal: AbortSignal.timeout(10000) })
+    .then((r) => (r.ok ? r.text() : ''))
+    .catch(() => '');
+}
+
 export async function fetchCountryEpg(countryCode: string): Promise<EpgIndex> {
   const code = countryCode.toLowerCase();
   const targetCode = code === 'int' ? 'us' : code;
-  const urls = [`https://iptv-epg.org/files/epg-${encodeURIComponent(targetCode)}.xml`];
+  const codesToFetch = [targetCode];
   if (targetCode !== 'us' && ['mx', 'ar', 'co', 'cl', 'pe'].includes(targetCode)) {
-    urls.push('https://iptv-epg.org/files/epg-us.xml');
+    codesToFetch.push('us');
   }
 
   const index: EpgIndex = {};
@@ -280,36 +449,62 @@ export async function fetchCountryEpg(countryCode: string): Promise<EpgIndex> {
   const minKeep = now - 6 * 3600_000;
   const maxKeep = now + 24 * 3600_000;
 
-  const responses = await Promise.allSettled(
-    urls.map((u) => fetch(u, { signal: AbortSignal.timeout(12000) }).then((r) => (r.ok ? r.text() : ''))),
-  );
+  const responses = await Promise.allSettled(codesToFetch.map((c) => fetchXmltvText(c)));
 
   for (const res of responses) {
     if (res.status !== 'fulfilled' || !res.value) continue;
     const xml = res.value;
-    const progRegex = /<programme\s+start="([^"]+)"\s+stop="([^"]+)"\s+channel="([^"]+)"[^>]*>([\s\S]*?)<\/programme>/g;
+
+    // Index <channel id="..."> display-names so channel titles also match
+    const channelAliases = new Map<string, string[]>();
+    const chanRegex = /<channel\s+[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/channel>/gi;
+    let cMatch: RegExpExecArray | null;
+    while ((cMatch = chanRegex.exec(xml)) !== null) {
+      const cid = decodeXmlEntities(cMatch[1]).toLowerCase();
+      const names: string[] = [];
+      const dnRegex = /<display-name[^>]*>([\s\S]*?)<\/display-name>/gi;
+      let dnMatch: RegExpExecArray | null;
+      while ((dnMatch = dnRegex.exec(cMatch[2])) !== null) {
+        const nk = normEpgKey(dnMatch[1]);
+        if (nk) names.push(nk);
+      }
+      if (names.length > 0) channelAliases.set(cid, names);
+    }
+
+    const progRegex = /<programme\s+([^>]+)>([\s\S]*?)<\/programme>/gi;
     let match: RegExpExecArray | null;
     while ((match = progRegex.exec(xml)) !== null) {
-      const start = parseXmltvDate(match[1]);
-      const stop = parseXmltvDate(match[2]);
+      const attrs = match[1];
+      const startAttr = attrs.match(/start="([^"]+)"/i)?.[1];
+      const stopAttr = attrs.match(/stop="([^"]+)"/i)?.[1];
+      const chanAttr = attrs.match(/channel="([^"]+)"/i)?.[1];
+      if (!startAttr || !stopAttr || !chanAttr) continue;
+
+      const start = parseXmltvDate(startAttr);
+      const stop = parseXmltvDate(stopAttr);
       if (!start || !stop || stop < minKeep || start > maxKeep) continue;
 
-      const body = match[4];
-      const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/);
+      const body = match[2];
+      const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       if (!titleMatch) continue;
       const title = decodeXmlEntities(titleMatch[1].trim());
       if (!title) continue;
 
-      const descMatch = body.match(/<desc[^>]*>([\s\S]*?)<\/desc>/);
+      const descMatch = body.match(/<desc[^>]*>([\s\S]*?)<\/desc>/i);
       const desc = descMatch ? decodeXmlEntities(descMatch[1].trim()) : undefined;
 
-      const rawChan = decodeXmlEntities(match[3]).toLowerCase();
-      const normChan = normEpgKey(match[3]);
+      const rawChan = decodeXmlEntities(chanAttr).toLowerCase();
+      const normChan = normEpgKey(chanAttr);
       const prog: EpgProgram = { title, desc, start, stop };
 
       (index[rawChan] ??= []).push(prog);
       if (normChan && normChan !== rawChan) {
         (index[normChan] ??= []).push(prog);
+      }
+      for (const alias of channelAliases.get(rawChan) ?? []) {
+        if (alias !== rawChan && alias !== normChan) {
+          (index[alias] ??= []).push(prog);
+        }
       }
     }
   }
@@ -325,11 +520,16 @@ export function getChannelPrograms(
   channel: LiveChannel,
   nowMs: number,
 ): { current: EpgProgram | null; next: EpgProgram | null } {
-  if (!epg) return { current: null, next: null };
-  const exactKey = channel.tvgId.toLowerCase();
-  const normKey = normEpgKey(channel.tvgId || channel.name);
-  const nameKey = normEpgKey(channel.name);
-  const list = epg[exactKey] ?? epg[normKey] ?? epg[nameKey];
+  let list: EpgProgram[] | undefined = channel.programs && channel.programs.length > 0 ? channel.programs : undefined;
+
+  if (!list && epg) {
+    const exactKey = channel.tvgId.toLowerCase();
+    const exactNoAt = exactKey.replace(/@[a-z0-9+-]+$/i, '');
+    const normKey = normEpgKey(channel.tvgId || channel.name);
+    const nameKey = normEpgKey(channel.name);
+    list = epg[exactKey] ?? epg[exactNoAt] ?? epg[normKey] ?? epg[nameKey];
+  }
+
   if (!list || list.length === 0) return { current: null, next: null };
 
   let currentIdx = -1;

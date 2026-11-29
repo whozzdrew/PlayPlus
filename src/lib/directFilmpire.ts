@@ -194,20 +194,22 @@ export const directFilmpire = {
     id: number,
     opts: { season?: number; episode?: number; region?: string; imdbId?: string | null; preferences?: Record<string, unknown> } = {},
   ): Promise<PlaybackResponse> {
-    const imdbId =
-      opts.imdbId ??
-      (await this.detail(type, id)
-        .then((d) => d.imdbId)
-        .catch(() => null));
-    const sources = await bingeAndEmbedApiProvider.resolve({
+    const isLocalOrigin =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.protocol === 'capacitor:' ||
+        window.location.protocol === 'tauri:');
+    const allSources = await bingeAndEmbedApiProvider.resolve({
       type,
       id,
-      imdbId,
+      imdbId: opts.imdbId ?? null,
       season: opts.season ?? 1,
       episode: opts.episode ?? 1,
       region: opts.region ?? 'US',
       preferences: opts.preferences,
     });
+    const sources = isLocalOrigin ? allSources.filter((s) => s.providerId !== 'facilitoplay') : allSources;
     return { available: sources.length > 0, sources, trailer: null };
   },
 };

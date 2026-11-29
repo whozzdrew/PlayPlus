@@ -305,8 +305,8 @@ export const unlimplayAdapter: PlaybackProvider = {
       kind: 'embed',
       url:
         type === 'movie'
-          ? `https://unlimplay.com/f/embed/movie/${id}`
-          : `https://unlimplay.com/f/embed/tv/${id}/${s}/${e}`,
+          ? `https://unlimplay.com/f/embed/movie/${id}?ulp_hold=1&ulp_inline=1`
+          : `https://unlimplay.com/f/embed/tv/${id}/${s}/${e}?ulp_hold=1&ulp_inline=1`,
       label: '1080p / Auto',
       license: 'UnLimPlay',
       audioLanguage: primaryLang,

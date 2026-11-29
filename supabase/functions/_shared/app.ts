@@ -364,6 +364,21 @@ export function createApp() {
     return c.json(body);
   });
 
+  api.get('/epg/:country', async (c) => {
+    const raw = (c.req.param('country') ?? 'us').toLowerCase();
+    const code = /^[a-z]{2,3}$/.test(raw) ? (raw === 'int' ? 'us' : raw) : 'us';
+    const xml = await cache.wrap(`epg:${code}`, 1800, async () => {
+      const res = await fetch(`https://iptv-epg.org/files/epg-${encodeURIComponent(code)}.xml`, {
+        headers: { 'User-Agent': 'PlayPlus/1.0' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) return '';
+      return await res.text();
+    });
+    cacheHeaders(c, 1800);
+    return c.body(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' });
+  });
+
   api.get('/catalog/new', async (c) => {
     if (!db) return c.json({ results: [] });
     const items = await cache.wrap('catalog:new', TTL.home, () => readNewArrivals(db));

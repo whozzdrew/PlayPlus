@@ -270,6 +270,25 @@ export function VideoPlayerModal({
   }, [activeSource?.id, activeSource?.providerId, handleSourceFailure, hasPermanentError, isRetrying]);
 
   useEffect(() => {
+    if (activeSource?.providerId !== 'unlimplay' || isRetrying || hasPermanentError) return;
+    let ticks = 0;
+    const pulse = () => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage({ type: 'ulp:go' }, '*');
+      } catch {
+        // ignore cross-origin postMessage errors
+      }
+    };
+    pulse();
+    const id = window.setInterval(() => {
+      ticks += 1;
+      pulse();
+      if (ticks >= 20) window.clearInterval(id);
+    }, 700);
+    return () => window.clearInterval(id);
+  }, [activeSource?.id, activeSource?.providerId, hasPermanentError, isRetrying, resumeAtSeconds]);
+
+  useEffect(() => {
     if (!isRetrying) return;
     if (countdown > 0) {
       const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
@@ -719,13 +738,26 @@ export function VideoPlayerModal({
               allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
               allowFullScreen
               onLoad={() => {
+                if (activeSource.providerId === 'unlimplay') {
+                  const sendUlpGo = () => {
+                    try {
+                      iframeRef.current?.contentWindow?.postMessage({ type: 'ulp:go' }, '*');
+                    } catch {
+                      // ignore cross-origin error
+                    }
+                  };
+                  sendUlpGo();
+                  for (const delay of [250, 750, 1500, 2600, 4200]) {
+                    window.setTimeout(sendUlpGo, delay);
+                  }
+                }
                 if (startFullscreen) {
                   focusEmbed();
                   setHudVisible(false);
                   window.setTimeout(() => {
                     const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
                     bridge?.tapCenter?.();
-                  }, 900);
+                  }, 1100);
                 }
               }}
               onError={handleSourceFailure}

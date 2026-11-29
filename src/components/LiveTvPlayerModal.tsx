@@ -1,17 +1,18 @@
 import Hls from 'hls.js';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LiveChannel } from '@/lib/liveTv';
+import type { EpgProgram, LiveChannel } from '@/lib/liveTv';
 import { ArrowLeftIcon, CloseIcon, FullscreenIcon, PauseIcon, PlayIcon, VolumeIcon } from './Icons';
 
 interface LiveTvPlayerModalProps {
   channel: LiveChannel;
+  currentProgram?: EpgProgram | null;
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
 }
 
-export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPlayerModalProps) {
+export function LiveTvPlayerModal({ channel, currentProgram = null, onClose, onPrev, onNext }: LiveTvPlayerModalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(false);
@@ -177,7 +178,11 @@ export function LiveTvPlayerModal({ channel, onClose, onPrev, onNext }: LiveTvPl
                 LIVE
               </span>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{channel.category}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {currentProgram
+                ? `${currentProgram.title} · ${new Date(currentProgram.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} – ${new Date(currentProgram.stop).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                : channel.category}
+            </div>
           </div>
         </div>
 

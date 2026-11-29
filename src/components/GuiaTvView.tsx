@@ -128,8 +128,8 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
       ...ch,
       status: statusMap[ch.id] ?? ch.status,
     }));
-    return sortChannelsByStatus(base);
-  }, [channelsQuery.data?.channels, statusMap]);
+    return sortChannelsByStatus(base, epgQuery.data, now.getTime());
+  }, [channelsQuery.data?.channels, epgQuery.data, now, statusMap]);
 
   const visibleChannels = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -636,6 +636,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
       {activeChannel && (
         <LiveTvPlayerModal
           channel={activeChannel}
+          currentProgram={getChannelPrograms(epgQuery.data, activeChannel, now.getTime()).current}
           onClose={() => setActiveChannel(null)}
           onPrev={
             activeIndex > 0
