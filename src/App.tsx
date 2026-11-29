@@ -42,10 +42,19 @@ export function App() {
         queryClient.invalidateQueries({ queryKey: ['tv-browse'] });
       }
     });
+    const backListener = CapApp.addListener('backButton', ({ canGoBack }) => {
+      if (tvAuto) return;
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        CapApp.minimizeApp().catch(() => undefined);
+      }
+    });
     return () => {
       listener.then((h) => h.remove()).catch(() => undefined);
+      backListener.then((h) => h.remove()).catch(() => undefined);
     };
-  }, []);
+  }, [tvAuto]);
 
   return (
     <QueryClientProvider client={queryClient}>
