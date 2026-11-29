@@ -582,13 +582,7 @@ export function VideoPlayerModal({
               src={activeSource.url}
               title={media.title}
               style={{ width: '100%', height: '100%', border: 0, background: '#000' }}
-              allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
-              {...(activeSource.providerId !== 'facilitoplay' && activeSource.providerId !== 'unlimplay'
-                ? {
-                    sandbox: 'allow-scripts allow-same-origin allow-forms allow-modals allow-presentation',
-                    referrerPolicy: 'no-referrer' as const,
-                  }
-                : {})}
+              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
               allowFullScreen
               onLoad={() => {
                 if (startFullscreen) {
@@ -730,30 +724,9 @@ export function VideoPlayerModal({
             </div>
           )
         ) : (
-          <div style={{ color: 'var(--text-secondary)' }}>Content Temporarily Unavailable, please check in a minute</div>
+          <div style={{ color: 'var(--text-secondary)' }}>Contenido no disponible</div>
         )}
       </div>
-
-      {/* Server switcher pills */}
-      {sources.length > 1 && !isRetrying && !hasPermanentError && (
-        <div className="pp-server-pills">
-          {sources.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              data-tv-focus="true"
-              className={`pp-server-pill ${idx === activeSourceIndex ? 'is-active' : ''}`}
-              onClick={() => {
-                setUserSourceIndex(idx);
-                setIsRetrying(false);
-                setHasPermanentError(false);
-              }}
-            >
-              {s.provider}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Netflix-style Details & Controls Sheet below the 16:9 player (hidden when fullscreen) */}
       <div className="pp-player-details">

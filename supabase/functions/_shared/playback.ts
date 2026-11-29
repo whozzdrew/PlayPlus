@@ -7,7 +7,6 @@
  *
  * English / Original:
  *  - bingeapi:         https://bingeapi.com/docs/ (Original/English multi-server up to 4K, 40+ subtitle langs, postMessage JS API)
- *  - embedwave:        https://embedwave.cc/ (Zero ads, multi-server sandboxed player)
  *  - embed-api-stream: https://watch.embed-api.stream/ (Original/English multi-provider iframe fallback)
  *  - playlatinsrc:     https://playlatinsrc.com/ (Disabled: unverified / unreachable)
  */
@@ -140,28 +139,6 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
       supportsQualitySelection: false,
       supportedLanguages: ['en', 'original'],
       supportedQualities: ['auto', '2160p', '1080p', '720p', '480p'],
-    },
-  },
-  {
-    id: 'embedwave',
-    name: 'EmbedWave',
-    enabled: true,
-    integrationType: 'iframe',
-    documentationUrl: 'https://embedwave.cc/',
-    authorizationStatus: 'verified',
-    priority: 90,
-    lastHealthCheck: null,
-    failedRequests: 0,
-    capabilities: {
-      supportsMovies: true,
-      supportsSeries: true,
-      supportsIframe: true,
-      supportsHls: false,
-      supportsAudioTracks: true,
-      supportsSubtitles: true,
-      supportsQualitySelection: false,
-      supportedLanguages: ['en', 'original'],
-      supportedQualities: ['auto', '1080p', '720p'],
     },
   },
   {
@@ -467,43 +444,10 @@ export function licensedLibraryProvider(db: SupabaseClient): PlaybackProvider {
   };
 }
 
-/** Adapter 4: EmbedWave (Zero ads, multi-server AwsPly-[Multi-Lang], sandboxed) */
-export const embedwaveAdapter: PlaybackProvider = {
-  id: 'embedwave',
-  descriptor: regById('embedwave'),
-  async resolve(req) {
-    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
-    const { type, id, season, episode } = req;
-    const s = season || 1;
-    const e = episode || 1;
-
-    return [
-      {
-        id: 'embedwave-server',
-        providerId: 'embedwave',
-        provider: 'EmbedWave (Sin anuncios / Multi)',
-        kind: 'embed',
-        url:
-          type === 'movie'
-            ? `https://embedwave.cc/embed/movie/${id}?autoplay=1&nobrand=1`
-            : `https://embedwave.cc/embed/tv/${id}/${s}/${e}?autoplay=1&nobrand=1`,
-        label: '1080p / Auto',
-        license: 'EmbedWave',
-        audioLanguage: 'en',
-        audioLabel: 'Multi-Audio / Original',
-        availableQualities: ['auto', '1080p', '720p'],
-        availabilityStatus: 'available',
-        subtitles: [],
-      },
-    ];
-  },
-};
-
 export const ALL_ADAPTERS: PlaybackProvider[] = [
   facilitoplayAdapter,
   unlimplayAdapter,
   bingeapiAdapter,
-  embedwaveAdapter,
   embedApiStreamAdapter,
 ];
 
@@ -601,7 +545,6 @@ export async function testProviderConnectivity(providerId: string): Promise<{
     facilitoplay: 'https://facilitoplay.com/',
     unlimplay: 'https://unlimplay.com/',
     bingeapi: 'https://bingeapi.com/docs/',
-    embedwave: 'https://embedwave.cc/',
     'embed-api-stream': 'https://watch.embed-api.stream/',
   };
   const url = testUrls[providerId];
