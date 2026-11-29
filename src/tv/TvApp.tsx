@@ -158,8 +158,8 @@ export function TvApp() {
 
   const renderCard = (m: MediaSummary, wide = false, progressPct?: number, rowKey = 'row') => {
     const src = wide
-      ? backdropUrl(m.backdropPath, 'w780') ?? posterUrl(m.posterPath, 'w500')
-      : posterUrl(m.posterPath, 'w500');
+      ? backdropUrl(m.backdropPath, 'w780') ?? posterUrl(m.posterPath, 'w342')
+      : posterUrl(m.posterPath, 'w342');
     return (
       <button
         key={`${wide ? 'w' : 'p'}-${m.type}-${m.id}`}
@@ -251,7 +251,7 @@ export function TvApp() {
                 {detail.backdropPath && (
                   <div
                     className="tv-hero-bg"
-                    style={{ backgroundImage: `url("${backdropUrl(detail.backdropPath, 'original')}")` }}
+                    style={{ backgroundImage: `url("${backdropUrl(detail.backdropPath, 'w1280')}")` }}
                   />
                 )}
                 <div className="tv-hero-scrim" />
@@ -408,7 +408,7 @@ export function TvApp() {
                     <motion.div
                       key={`tv-hero-${currentHero.id}`}
                       className="tv-hero-bg"
-                      style={{ backgroundImage: `url("${backdropUrl(currentHero.backdropPath, 'original')}")` }}
+                      style={{ backgroundImage: `url("${backdropUrl(currentHero.backdropPath, 'w1280')}")` }}
                       initial={{ opacity: 0, scale: 1.04 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0 }}

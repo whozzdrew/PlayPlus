@@ -86,8 +86,8 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
     setStatusMap({});
 
     const probeAll = async () => {
-      const batchSize = 10;
-      const toProbe = list.slice(0, 120);
+      const batchSize = 4;
+      const toProbe = list.slice(0, 80);
       for (let i = 0; i < toProbe.length && !cancelled; i += batchSize) {
         const batch = toProbe.slice(i, i + batchSize);
         const results = await Promise.all(
@@ -104,6 +104,7 @@ export function GuiaTvView({ onExit }: { onExit: () => void }) {
           }
           return next;
         });
+        await new Promise((r) => window.setTimeout(r, 220));
       }
     };
 

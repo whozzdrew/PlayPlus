@@ -68,13 +68,13 @@ export function VideoPlayerModal({
   const bumpHud = useCallback(() => {
     setHudVisible(true);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
-    if (isFullscreen) {
+    if (isFullscreen && startFullscreen) {
       hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
     }
-  }, [isFullscreen]);
+  }, [isFullscreen, startFullscreen]);
 
   useEffect(() => {
-    if (!isFullscreen) {
+    if (!isFullscreen || !startFullscreen) {
       setHudVisible(true);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       return;
@@ -90,7 +90,7 @@ export function VideoPlayerModal({
       window.removeEventListener('mousemove', wake);
       window.removeEventListener('pointerdown', wake);
     };
-  }, [bumpHud, isFullscreen]);
+  }, [bumpHud, isFullscreen, startFullscreen]);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -267,9 +267,9 @@ export function VideoPlayerModal({
       } else if (e.key === 'm' || e.key === 'M') {
         videoRef.current.muted = !videoRef.current.muted;
         setMuted(videoRef.current.muted);
-      } else if (e.key === 'ArrowRight' || e.key === 'MediaFastForward' || e.keyCode === 90) {
+      } else if (e.key === 'MediaFastForward' || e.keyCode === 90) {
         videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
-      } else if (e.key === 'ArrowLeft' || e.key === 'MediaRewind' || e.keyCode === 89) {
+      } else if (e.key === 'MediaRewind' || e.keyCode === 89) {
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
       }
     };

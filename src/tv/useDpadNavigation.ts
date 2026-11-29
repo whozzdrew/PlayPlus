@@ -251,69 +251,79 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [instanceId, onBack, routeKey]);
 
-  // Gamepad API polling (Xbox / PlayStation / Bluetooth controllers)
+  // Gamepad API polling (only runs while a gamepad is actually connected)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
     let rafId = 0;
     let lastRepeat = 0;
     const prevButtons: Record<number, boolean> = {};
 
+    const hasConnectedPad = () =>
+      [...navigator.getGamepads()].some((p) => p && p.connected && p.mapping === 'standard');
+
     const poll = (now: number) => {
-      if (!isTopInstance(instanceId)) {
-        rafId = requestAnimationFrame(poll);
-        return;
-      }
       const pads = navigator.getGamepads();
       const pad = [...pads].find((p) => p && p.connected && p.mapping === 'standard');
-      // Ignore if the same input just arrived as a key event (some remotes report as both)
+      if (!pad) {
+        rafId = 0;
+        return;
+      }
       const fromKeyboard = Date.now() - lastKeyboardAt < 400;
-      if (pad) {
-        const b = pad.buttons;
-        const axX = pad.axes[0] ?? 0;
-        const axY = pad.axes[1] ?? 0;
+      const b = pad.buttons;
+      const axX = pad.axes[0] ?? 0;
+      const axY = pad.axes[1] ?? 0;
 
-        const pressed = (idx: number) => Boolean(b[idx]?.pressed);
-        const justPressed = (idx: number) => {
-          const isDown = pressed(idx);
-          const wasDown = Boolean(prevButtons[idx]);
-          prevButtons[idx] = isDown;
-          return isDown && !wasDown;
-        };
+      const pressed = (idx: number) => Boolean(b[idx]?.pressed);
+      const justPressed = (idx: number) => {
+        const isDown = pressed(idx);
+        const wasDown = Boolean(prevButtons[idx]);
+        prevButtons[idx] = isDown;
+        return isDown && !wasDown;
+      };
 
-        const a = justPressed(0);
-        const back = justPressed(1);
-        const up = justPressed(12);
-        const down = justPressed(13);
-        const left = justPressed(14);
-        const right = justPressed(15);
+      const a = justPressed(0);
+      const back = justPressed(1);
+      const up = justPressed(12);
+      const down = justPressed(13);
+      const left = justPressed(14);
+      const right = justPressed(15);
 
-        if (!fromKeyboard) {
-          if (a) activateFocused();
-          if (back) {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-          }
+      if (!fromKeyboard) {
+        if (a) activateFocused();
+        if (back) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+        }
 
-          let dir: Dir | null = null;
-          if (up) dir = 'up';
-          else if (down) dir = 'down';
-          else if (left) dir = 'left';
-          else if (right) dir = 'right';
-          else if (now - lastRepeat > 220) {
-            if (pressed(12) || axY < -0.6) dir = 'up';
-            else if (pressed(13) || axY > 0.6) dir = 'down';
-            else if (pressed(14) || axX < -0.6) dir = 'left';
-            else if (pressed(15) || axX > 0.6) dir = 'right';
-          }
-          if (dir) {
-            lastRepeat = now;
-            moveFocus(dir, routeKey);
-          }
+        let dir: Dir | null = null;
+        if (up) dir = 'up';
+        else if (down) dir = 'down';
+        else if (left) dir = 'left';
+        else if (right) dir = 'right';
+        else if (now - lastRepeat > 220) {
+          if (pressed(12) || axY < -0.6) dir = 'up';
+          else if (pressed(13) || axY > 0.6) dir = 'down';
+          else if (pressed(14) || axX < -0.6) dir = 'left';
+          else if (pressed(15) || axX > 0.6) dir = 'right';
+        }
+        if (dir) {
+          lastRepeat = now;
+          moveFocus(dir, routeKey);
         }
       }
       rafId = requestAnimationFrame(poll);
     };
 
-    rafId = requestAnimationFrame(poll);
-    return () => cancelAnimationFrame(rafId);
+    const startIfConnected = () => {
+      if (!rafId && hasConnectedPad()) {
+        rafId = requestAnimationFrame(poll);
+      }
+    };
+
+    startIfConnected();
+    window.addEventListener('gamepadconnected', startIfConnected);
+    return () => {
+      window.removeEventListener('gamepadconnected', startIfConnected);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [instanceId, routeKey]);
 }
