@@ -20,6 +20,7 @@ import type {
 export interface PlaybackRequest {
   type: MediaType;
   id: number;
+  imdbId?: string | null;
   season: number;
   episode: number;
   region: string;
@@ -72,6 +73,28 @@ function normalizeUnlimLang(raw: string | undefined): AudioLanguageCode {
 
 export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
   {
+    id: 'embed69',
+    name: 'Embed69',
+    enabled: true,
+    integrationType: 'iframe',
+    documentationUrl: 'https://embed69.org/',
+    authorizationStatus: 'verified',
+    priority: 105,
+    lastHealthCheck: null,
+    failedRequests: 0,
+    capabilities: {
+      supportsMovies: true,
+      supportsSeries: true,
+      supportsIframe: true,
+      supportsHls: false,
+      supportsAudioTracks: true,
+      supportsSubtitles: true,
+      supportsQualitySelection: false,
+      supportedLanguages: ['es-419', 'es-ES', 'subtitled'],
+      supportedQualities: ['auto', '1080p', '720p'],
+    },
+  },
+  {
     id: 'unlimplay',
     name: 'UnLimPlay',
     enabled: true,
@@ -90,6 +113,28 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
       supportsSubtitles: true,
       supportsQualitySelection: false,
       supportedLanguages: ['es-419', 'es-ES', 'subtitled'],
+      supportedQualities: ['auto', '1080p', '720p'],
+    },
+  },
+  {
+    id: 'vidlink',
+    name: 'VidLink.pro',
+    enabled: true,
+    integrationType: 'iframe',
+    documentationUrl: 'https://vidlink.pro/',
+    authorizationStatus: 'verified',
+    priority: 95,
+    lastHealthCheck: null,
+    failedRequests: 0,
+    capabilities: {
+      supportsMovies: true,
+      supportsSeries: true,
+      supportsIframe: true,
+      supportsHls: false,
+      supportsAudioTracks: true,
+      supportsSubtitles: true,
+      supportsQualitySelection: true,
+      supportedLanguages: ['en', 'original'],
       supportedQualities: ['auto', '1080p', '720p'],
     },
   },
@@ -205,10 +250,51 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
   },
 ];
 
+function regById(id: string): ProviderDescriptor {
+  const found = PROVIDER_REGISTRY.find((p) => p.id === id);
+  if (!found) throw new Error(`Missing provider descriptor: ${id}`);
+  return found;
+}
+
+/** Adapter 0: Embed69 (Español latino, Español de España, Subtitulado — requires IMDb ID) */
+export const embed69Adapter: PlaybackProvider = {
+  id: 'embed69',
+  descriptor: regById('embed69'),
+  async resolve(req) {
+    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
+    const imdbId = req.imdbId?.trim();
+    if (!imdbId || !/^tt\d+$/i.test(imdbId)) return [];
+    const { type, season, episode } = req;
+    const s = season || 1;
+    const e = String(episode || 1).padStart(2, '0');
+    const url =
+      type === 'movie'
+        ? `https://embed69.org/f/${imdbId}`
+        : `https://embed69.org/f/${imdbId}-${s}x${e}`;
+
+    return [
+      {
+        id: 'embed69-lat',
+        providerId: 'embed69',
+        provider: 'Embed69 (Latino / ESP / SUB)',
+        kind: 'embed',
+        url,
+        label: '1080p / Auto',
+        license: 'Embed69',
+        audioLanguage: 'es-419',
+        audioLabel: 'Español latino / Castellano',
+        availableQualities: ['auto', '1080p', '720p'],
+        availabilityStatus: 'available',
+        subtitles: [],
+      },
+    ];
+  },
+};
+
 /** Adapter 1: UnLimPlay (Español latino, Castellano, Subtitulado) */
 export const unlimplayAdapter: PlaybackProvider = {
   id: 'unlimplay',
-  descriptor: PROVIDER_REGISTRY[0],
+  descriptor: regById('unlimplay'),
   async resolve(req) {
     if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
     const { type, id, season, episode } = req;
@@ -281,7 +367,7 @@ export const unlimplayAdapter: PlaybackProvider = {
 /** Adapter 2: BingeAPI (Original / English, 4K, 40+ subtitles, postMessage JS API) */
 export const bingeapiAdapter: PlaybackProvider = {
   id: 'bingeapi',
-  descriptor: PROVIDER_REGISTRY[1],
+  descriptor: regById('bingeapi'),
   async resolve(req) {
     if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
     const { type, id, season, episode, preferences } = req;
@@ -316,7 +402,7 @@ export const bingeapiAdapter: PlaybackProvider = {
 /** Adapter 3: Embed API Stream (Original / English fallback) */
 export const embedApiStreamAdapter: PlaybackProvider = {
   id: 'embed-api-stream',
-  descriptor: PROVIDER_REGISTRY[2],
+  descriptor: regById('embed-api-stream'),
   async resolve(req) {
     if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
     const { type, id, season, episode } = req;
@@ -402,10 +488,43 @@ export function licensedLibraryProvider(db: SupabaseClient): PlaybackProvider {
   };
 }
 
-/** Adapter 4: VidSrc.pk (Multi-source, switchable audio tracks & subtitles) */
+/** Adapter 4: VidLink.pro (Ad-free multi-language TMDB player, PLAYER_EVENT progress) */
+export const vidlinkAdapter: PlaybackProvider = {
+  id: 'vidlink',
+  descriptor: regById('vidlink'),
+  async resolve(req) {
+    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
+    const { type, id, season, episode } = req;
+    const s = season || 1;
+    const e = episode || 1;
+    const params = 'primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&title=false&poster=false&autoplay=true';
+
+    return [
+      {
+        id: 'vidlink-server',
+        providerId: 'vidlink',
+        provider: 'VidLink.pro (Multi-Audio)',
+        kind: 'embed',
+        url:
+          type === 'movie'
+            ? `https://vidlink.pro/movie/${id}?${params}`
+            : `https://vidlink.pro/tv/${id}/${s}/${e}?${params}&nextbutton=true`,
+        label: '1080p / Auto',
+        license: 'VidLink.pro',
+        audioLanguage: 'en',
+        audioLabel: 'English / Multi-audio',
+        availableQualities: ['auto', '1080p', '720p'],
+        availabilityStatus: 'available',
+        subtitles: [],
+      },
+    ];
+  },
+};
+
+/** Adapter 5: VidSrc.pk (Multi-source, switchable audio tracks & subtitles) */
 export const vidsrcPkAdapter: PlaybackProvider = {
   id: 'vidsrc-pk',
-  descriptor: PROVIDER_REGISTRY[3],
+  descriptor: regById('vidsrc-pk'),
   async resolve(req) {
     if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
     const { type, id, season, episode } = req;
@@ -434,10 +553,10 @@ export const vidsrcPkAdapter: PlaybackProvider = {
   },
 };
 
-/** Adapter 5: VidSrc.party (Español/English subtitles, PLAYER_EVENT progress) */
+/** Adapter 6: VidSrc.party (Español/English subtitles, PLAYER_EVENT progress) */
 export const vidsrcPartyAdapter: PlaybackProvider = {
   id: 'vidsrc-party',
-  descriptor: PROVIDER_REGISTRY[4],
+  descriptor: regById('vidsrc-party'),
   async resolve(req) {
     if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
     const { type, id, season, episode, preferences } = req;
@@ -470,7 +589,9 @@ export const vidsrcPartyAdapter: PlaybackProvider = {
 };
 
 export const ALL_ADAPTERS: PlaybackProvider[] = [
+  embed69Adapter,
   unlimplayAdapter,
+  vidlinkAdapter,
   bingeapiAdapter,
   embedApiStreamAdapter,
   vidsrcPkAdapter,
@@ -568,7 +689,9 @@ export async function testProviderConnectivity(providerId: string): Promise<{
     return { ok: false, status: 403, latencyMs: 0, message: 'Authorization unverified; provider remains disabled' };
   }
   const testUrls: Record<string, string> = {
+    embed69: 'https://embed69.org/',
     unlimplay: 'https://unlimplay.com/',
+    vidlink: 'https://vidlink.pro/',
     bingeapi: 'https://bingeapi.com/docs/',
     'embed-api-stream': 'https://watch.embed-api.stream/',
     'vidsrc-pk': 'https://vidsrc.pk/',

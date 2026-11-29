@@ -119,7 +119,7 @@ export const api = {
   playback: (
     type: MediaType,
     id: number,
-    opts: { season?: number; episode?: number; region?: string; preferences?: Partial<UserPlaybackPreferences> } = {},
+    opts: { season?: number; episode?: number; region?: string; imdbId?: string | null; preferences?: Partial<UserPlaybackPreferences> } = {},
   ) => {
     const prefs = { ...getStoredPlaybackPrefs(), ...opts.preferences };
     const p = new URLSearchParams();

@@ -344,6 +344,7 @@ export function createApp() {
         {
           type,
           id,
+          imdbId: detail?.imdbId ?? null,
           season,
           episode,
           region,

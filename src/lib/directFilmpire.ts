@@ -189,13 +189,24 @@ export const directFilmpire = {
     return normalizeSeason(raw);
   },
 
-  async playback(type: MediaType, id: number, opts: { season?: number; episode?: number; region?: string } = {}): Promise<PlaybackResponse> {
+  async playback(
+    type: MediaType,
+    id: number,
+    opts: { season?: number; episode?: number; region?: string; imdbId?: string | null; preferences?: Record<string, unknown> } = {},
+  ): Promise<PlaybackResponse> {
+    const imdbId =
+      opts.imdbId ??
+      (await this.detail(type, id)
+        .then((d) => d.imdbId)
+        .catch(() => null));
     const sources = await bingeAndEmbedApiProvider.resolve({
       type,
       id,
+      imdbId,
       season: opts.season ?? 1,
       episode: opts.episode ?? 1,
       region: opts.region ?? 'US',
+      preferences: opts.preferences,
     });
     return { available: sources.length > 0, sources, trailer: null };
   },
