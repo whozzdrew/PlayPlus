@@ -570,6 +570,26 @@ export function VideoPlayerModal({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span className="pp-badge">{activeSource.label}</span>
+                    {activeSource.subtitles.length > 0 && (
+                      <button
+                        type="button"
+                        data-tv-focus="true"
+                        className="pp-icon-btn"
+                        style={{ width: 'auto', padding: '0 8px', fontSize: 11.5, fontWeight: 700 }}
+                        onClick={() => {
+                          const v = videoRef.current;
+                          if (!v || !v.textTracks.length) return;
+                          const anyOn = Array.from(v.textTracks).some((t) => t.mode === 'showing');
+                          for (let i = 0; i < v.textTracks.length; i++) {
+                            v.textTracks[i].mode = !anyOn && i === 0 ? 'showing' : 'disabled';
+                          }
+                        }}
+                        aria-label="Subtitles"
+                        title={lang === 'es' ? 'Subtítulos' : 'Subtitles'}
+                      >
+                        CC
+                      </button>
+                    )}
                     <button
                       type="button"
                       data-tv-focus="true"
