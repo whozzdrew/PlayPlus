@@ -29,9 +29,6 @@ jobs:
         with:
           version: 10
 
-      - name: Select Xcode
-        run: sudo xcode-select -switch /Applications/Xcode_16.app/Contents/Developer
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
