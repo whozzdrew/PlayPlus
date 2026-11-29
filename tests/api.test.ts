@@ -32,7 +32,7 @@ describe('Play+ API routes', () => {
     expect(res.status).toBe(401);
   });
 
-  it('GET /api/title/movie/27205/playback prioritizes Español latino and exposes verified providers', async () => {
+  it('GET /api/title/movie/27205/playback prioritizes English and exposes verified ad-free providers', async () => {
     const res = await app.request('/api/title/movie/27205/playback');
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -41,10 +41,9 @@ describe('Play+ API routes', () => {
       sources: Array<{ id: string; url: string; audioLanguage?: string }>;
     };
     expect(body.available).toBe(true);
-    expect(body.resolvedLanguage).toBe('es-419');
-    expect(body.sources[0]?.id).toBe('unlimplay-embed');
+    expect(body.resolvedLanguage).toBe('en');
+    expect(body.sources[0]?.id).toBe('bingeapi-server');
     expect(body.sources.some((s) => s.id === 'embedwave-server' && s.url.includes('embedwave.cc/embed/movie/27205'))).toBe(true);
-    expect(body.sources.some((s) => s.id === 'bingeapi-server' && s.url.includes('bingeapi.st/embed/movie/27205'))).toBe(true);
     expect(body.sources.some((s) => s.id === 'embed-api-stream-server' && s.url.includes('watch.embed-api.stream/embed/movie/27205'))).toBe(true);
   });
 

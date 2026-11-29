@@ -328,9 +328,9 @@ export function createApp() {
     const episode = type === 'tv' ? Number(c.req.query('episode') ?? 1) : 0;
     if (!Number.isInteger(season) || !Number.isInteger(episode) || season < 0 || episode < 0) throw new ValidationError('Invalid episode');
 
-    const preferredAudio = (c.req.query('preferred_audio') as AudioLanguageCode | undefined) ?? 'es-419';
-    const secondaryAudio = (c.req.query('secondary_audio') as AudioLanguageCode | undefined) ?? 'es-ES';
-    const thirdAudio = (c.req.query('third_audio') as AudioLanguageCode | undefined) ?? 'en';
+    const preferredAudio = (c.req.query('preferred_audio') as AudioLanguageCode | undefined) ?? 'en';
+    const secondaryAudio = (c.req.query('secondary_audio') as AudioLanguageCode | undefined) ?? 'original';
+    const thirdAudio = (c.req.query('third_audio') as AudioLanguageCode | undefined) ?? 'es-419';
     const preferredSubtitles = c.req.query('preferred_subtitles') ?? 'es';
     const preferredQuality = c.req.query('preferred_quality') ?? 'auto';
     const preferredProvider = c.req.query('preferred_provider') ?? 'auto';

@@ -1,9 +1,9 @@
 /**
  * Multi-Provider Playback Architecture & Central Language Resolver.
  *
- * Independent adapters:
- *  - unlimplay:        https://unlimplay.com/ (Español latino, Castellano, Subtitulado; hybrid iframe + optional keyed HLS API)
+ * Independent adapters (English / Original, ad-free & verified):
  *  - bingeapi:         https://bingeapi.com/docs/ (Original/English multi-server up to 4K, 40+ subtitle langs, postMessage JS API)
+ *  - embedwave:        https://embedwave.cc/ (Zero ads, multi-server sandboxed player)
  *  - embed-api-stream: https://watch.embed-api.stream/ (Original/English multi-provider iframe fallback)
  *  - playlatinsrc:     https://playlatinsrc.com/ (Disabled: unverified / unreachable)
  */
@@ -34,9 +34,9 @@ export interface PlaybackProvider {
 }
 
 export const DEFAULT_PLAYBACK_PREFERENCES: UserPlaybackPreferences = {
-  preferredAudio: 'es-419',
-  secondaryAudio: 'es-ES',
-  thirdAudio: 'en',
+  preferredAudio: 'en',
+  secondaryAudio: 'original',
+  thirdAudio: 'es-419',
   preferredSubtitles: 'es',
   preferredQuality: 'auto',
   preferredProvider: 'auto',
@@ -57,27 +57,13 @@ const SUB_LANG_MAP: Record<string, string> = {
   pt: 'por',
 };
 
-function readEnv(name: string): string | undefined {
-  const g = globalThis as { Deno?: { env?: { get: (k: string) => string | undefined } }; process?: { env?: Record<string, string | undefined> } };
-  return g.Deno?.env?.get(name) ?? g.process?.env?.[name];
-}
-
-function normalizeUnlimLang(raw: string | undefined): AudioLanguageCode {
-  const s = (raw ?? '').toLowerCase();
-  if (s.includes('lat') || s === 'es-419') return 'es-419';
-  if (s.includes('cast') || s.includes('esp') || s === 'es-es') return 'es-ES';
-  if (s.includes('sub')) return 'subtitled';
-  if (s.includes('en')) return 'en';
-  return 'es-419';
-}
-
 export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
   {
-    id: 'unlimplay',
-    name: 'UnLimPlay',
+    id: 'bingeapi',
+    name: 'BingeAPI',
     enabled: true,
-    integrationType: 'hybrid',
-    documentationUrl: 'https://unlimplay.com/',
+    integrationType: 'iframe',
+    documentationUrl: 'https://bingeapi.com/docs/',
     authorizationStatus: 'verified',
     priority: 100,
     lastHealthCheck: null,
@@ -86,12 +72,12 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
       supportsMovies: true,
       supportsSeries: true,
       supportsIframe: true,
-      supportsHls: Boolean(readEnv('UNLIMPLAY_API_KEY')),
-      supportsAudioTracks: true,
+      supportsHls: false,
+      supportsAudioTracks: false,
       supportsSubtitles: true,
       supportsQualitySelection: false,
-      supportedLanguages: ['es-419', 'es-ES', 'subtitled'],
-      supportedQualities: ['auto', '1080p', '720p'],
+      supportedLanguages: ['en', 'original'],
+      supportedQualities: ['auto', '2160p', '1080p', '720p', '480p'],
     },
   },
   {
@@ -114,28 +100,6 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
       supportsQualitySelection: false,
       supportedLanguages: ['en', 'original'],
       supportedQualities: ['auto', '1080p', '720p'],
-    },
-  },
-  {
-    id: 'bingeapi',
-    name: 'BingeAPI',
-    enabled: true,
-    integrationType: 'iframe',
-    documentationUrl: 'https://bingeapi.com/docs/',
-    authorizationStatus: 'verified',
-    priority: 90,
-    lastHealthCheck: null,
-    failedRequests: 0,
-    capabilities: {
-      supportsMovies: true,
-      supportsSeries: true,
-      supportsIframe: true,
-      supportsHls: false,
-      supportsAudioTracks: false,
-      supportsSubtitles: true,
-      supportsQualitySelection: false,
-      supportedLanguages: ['en', 'original'],
-      supportedQualities: ['auto', '2160p', '1080p', '720p', '480p'],
     },
   },
   {
@@ -190,80 +154,7 @@ function regById(id: string): ProviderDescriptor {
   return found;
 }
 
-/** Adapter 1: UnLimPlay (Español latino, Castellano, Subtitulado) */
-export const unlimplayAdapter: PlaybackProvider = {
-  id: 'unlimplay',
-  descriptor: regById('unlimplay'),
-  async resolve(req) {
-    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
-    const { type, id, season, episode } = req;
-    const s = season || 1;
-    const e = episode || 1;
-    const apiKey = readEnv('UNLIMPLAY_API_KEY');
-    const out: PlaybackSource[] = [];
-
-    if (apiKey) {
-      try {
-        const apiUrl =
-          type === 'movie'
-            ? `https://unlimplay.com/api/v1/movie/${id}`
-            : `https://unlimplay.com/api/v1/tv/${id}/${s}/${e}`;
-        const res = await fetch(apiUrl, {
-          headers: { 'X-API-Key': apiKey, Accept: 'application/json' },
-          signal: AbortSignal.timeout(4500),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            sources?: Array<{ server?: string; lang?: string; type?: string; url?: string }>;
-          };
-          for (const [idx, item] of (data.sources ?? []).entries()) {
-            if (!item.url) continue;
-            const langCode = normalizeUnlimLang(item.lang);
-            out.push({
-              id: `unlimplay-hls-${idx}`,
-              providerId: 'unlimplay',
-              provider: `UnLimPlay (${item.server || 'HLS'})`,
-              kind: 'hls',
-              url: item.url,
-              label: '1080p / HLS',
-              license: 'UnLimPlay API',
-              audioLanguage: langCode,
-              audioLabel: AUDIO_LANGUAGE_LABELS[langCode],
-              availableQualities: ['auto', '1080p', '720p'],
-              availabilityStatus: 'available',
-              subtitles: [],
-            });
-          }
-        }
-      } catch {
-        this.descriptor.failedRequests += 1;
-      }
-    }
-
-    // Documented public iframe endpoint (no API key required)
-    out.push({
-      id: 'unlimplay-embed',
-      providerId: 'unlimplay',
-      provider: 'UnLimPlay (Latino / ES)',
-      kind: 'embed',
-      url:
-        type === 'movie'
-          ? `https://unlimplay.com/f/embed/movie/${id}`
-          : `https://unlimplay.com/f/embed/tv/${id}/${s}/${e}`,
-      label: '1080p / Auto',
-      license: 'UnLimPlay',
-      audioLanguage: 'es-419',
-      audioLabel: 'Español latino',
-      availableQualities: ['auto', '1080p', '720p'],
-      availabilityStatus: 'available',
-      subtitles: [],
-    });
-
-    return out;
-  },
-};
-
-/** Adapter 2: BingeAPI (Original / English, 4K, 40+ subtitles, postMessage JS API) */
+/** Adapter 1: BingeAPI (Original / English, 4K, 40+ subtitles, postMessage JS API) */
 export const bingeapiAdapter: PlaybackProvider = {
   id: 'bingeapi',
   descriptor: regById('bingeapi'),
@@ -420,9 +311,8 @@ export const embedwaveAdapter: PlaybackProvider = {
 };
 
 export const ALL_ADAPTERS: PlaybackProvider[] = [
-  unlimplayAdapter,
-  embedwaveAdapter,
   bingeapiAdapter,
+  embedwaveAdapter,
   embedApiStreamAdapter,
 ];
 
@@ -517,9 +407,8 @@ export async function testProviderConnectivity(providerId: string): Promise<{
     return { ok: false, status: 403, latencyMs: 0, message: 'Authorization unverified; provider remains disabled' };
   }
   const testUrls: Record<string, string> = {
-    unlimplay: 'https://unlimplay.com/',
-    embedwave: 'https://embedwave.cc/',
     bingeapi: 'https://bingeapi.com/docs/',
+    embedwave: 'https://embedwave.cc/',
     'embed-api-stream': 'https://watch.embed-api.stream/',
   };
   const url = testUrls[providerId];
