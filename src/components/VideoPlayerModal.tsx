@@ -220,6 +220,23 @@ export function VideoPlayerModal({
           }
           return;
         }
+        if (event.origin === 'https://unlimplay.com' && data) {
+          if (data.event === 'unavailable') {
+            handleSourceFailure();
+            return;
+          }
+          if (data.type === 'progress' && typeof data.t === 'number' && typeof data.d === 'number' && data.d > 0) {
+            setDuration(data.d);
+            setCurrentTime(data.t);
+            if (data.ended) {
+              persistProgress(data.d, data.d, true);
+            } else if (data.t - lastSavedRef.current >= 5) {
+              lastSavedRef.current = data.t;
+              persistProgress(data.t, data.d);
+            }
+          }
+          return;
+        }
         if (data?.type === 'PLAYER_EVENT' && data?.data) {
           const { currentTime: ct, duration: dur } = data.data as { currentTime?: number; duration?: number };
           if (typeof ct === 'number' && typeof dur === 'number' && dur > 0 && ct > 30) {
