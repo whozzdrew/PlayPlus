@@ -138,6 +138,50 @@ export const PROVIDER_REGISTRY: ProviderDescriptor[] = [
     },
   },
   {
+    id: 'vidsrc-pk',
+    name: 'VidSrc.pk',
+    enabled: true,
+    integrationType: 'iframe',
+    documentationUrl: 'https://vidsrc.pk/',
+    authorizationStatus: 'verified',
+    priority: 75,
+    lastHealthCheck: null,
+    failedRequests: 0,
+    capabilities: {
+      supportsMovies: true,
+      supportsSeries: true,
+      supportsIframe: true,
+      supportsHls: false,
+      supportsAudioTracks: true,
+      supportsSubtitles: true,
+      supportsQualitySelection: true,
+      supportedLanguages: ['en', 'original'],
+      supportedQualities: ['auto', '1080p', '720p'],
+    },
+  },
+  {
+    id: 'vidsrc-party',
+    name: 'VidSrc.party',
+    enabled: true,
+    integrationType: 'iframe',
+    documentationUrl: 'https://www.vidsrc.party/',
+    authorizationStatus: 'verified',
+    priority: 70,
+    lastHealthCheck: null,
+    failedRequests: 0,
+    capabilities: {
+      supportsMovies: true,
+      supportsSeries: true,
+      supportsIframe: true,
+      supportsHls: false,
+      supportsAudioTracks: false,
+      supportsSubtitles: true,
+      supportsQualitySelection: false,
+      supportedLanguages: ['en', 'original'],
+      supportedQualities: ['auto', '1080p', '720p'],
+    },
+  },
+  {
     id: 'playlatinsrc',
     name: 'PlayLatinSRC',
     enabled: false,
@@ -358,7 +402,80 @@ export function licensedLibraryProvider(db: SupabaseClient): PlaybackProvider {
   };
 }
 
-export const ALL_ADAPTERS: PlaybackProvider[] = [unlimplayAdapter, bingeapiAdapter, embedApiStreamAdapter];
+/** Adapter 4: VidSrc.pk (Multi-source, switchable audio tracks & subtitles) */
+export const vidsrcPkAdapter: PlaybackProvider = {
+  id: 'vidsrc-pk',
+  descriptor: PROVIDER_REGISTRY[3],
+  async resolve(req) {
+    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
+    const { type, id, season, episode } = req;
+    const s = season || 1;
+    const e = episode || 1;
+
+    return [
+      {
+        id: 'vidsrc-pk-server',
+        providerId: 'vidsrc-pk',
+        provider: 'VidSrc.pk (Multi-Audio)',
+        kind: 'embed',
+        url:
+          type === 'movie'
+            ? `https://embed.vidsrc.pk/movies/${id}`
+            : `https://embed.vidsrc.pk/tv/${id}/${s}/${e}`,
+        label: '1080p / Auto',
+        license: 'VidSrc.pk',
+        audioLanguage: 'en',
+        audioLabel: 'English / Multi-audio',
+        availableQualities: ['auto', '1080p', '720p'],
+        availabilityStatus: 'available',
+        subtitles: [],
+      },
+    ];
+  },
+};
+
+/** Adapter 5: VidSrc.party (Español/English subtitles, PLAYER_EVENT progress) */
+export const vidsrcPartyAdapter: PlaybackProvider = {
+  id: 'vidsrc-party',
+  descriptor: PROVIDER_REGISTRY[4],
+  async resolve(req) {
+    if (!this.descriptor.enabled || this.descriptor.authorizationStatus !== 'verified') return [];
+    const { type, id, season, episode, preferences } = req;
+    const s = season || 1;
+    const e = episode || 1;
+    const subPref = preferences?.preferredSubtitles ?? 'es';
+    const subParam = subPref && subPref !== 'off' ? `&sub=${encodeURIComponent(subPref)}` : '';
+    const params = `primaryColor=ffffff&secondaryColor=14151a&iconColor=ffffff&title=false&poster=false&autoplay=true${subParam}`;
+
+    return [
+      {
+        id: 'vidsrc-party-server',
+        providerId: 'vidsrc-party',
+        provider: 'VidSrc.party',
+        kind: 'embed',
+        url:
+          type === 'movie'
+            ? `https://www.vidsrc.party/embed/movie/${id}?${params}`
+            : `https://www.vidsrc.party/embed/tv/${id}/${s}/${e}?${params}`,
+        label: '1080p / Auto',
+        license: 'VidSrc.party',
+        audioLanguage: 'en',
+        audioLabel: 'English / Original',
+        availableQualities: ['auto', '1080p', '720p'],
+        availabilityStatus: 'available',
+        subtitles: [],
+      },
+    ];
+  },
+};
+
+export const ALL_ADAPTERS: PlaybackProvider[] = [
+  unlimplayAdapter,
+  bingeapiAdapter,
+  embedApiStreamAdapter,
+  vidsrcPkAdapter,
+  vidsrcPartyAdapter,
+];
 
 /** Keep backwards-compatible export for client-side fallback */
 export const bingeAndEmbedApiProvider: PlaybackProvider = {
@@ -454,6 +571,8 @@ export async function testProviderConnectivity(providerId: string): Promise<{
     unlimplay: 'https://unlimplay.com/',
     bingeapi: 'https://bingeapi.com/docs/',
     'embed-api-stream': 'https://watch.embed-api.stream/',
+    'vidsrc-pk': 'https://vidsrc.pk/',
+    'vidsrc-party': 'https://www.vidsrc.party/',
   };
   const url = testUrls[providerId];
   const start = Date.now();
