@@ -29,6 +29,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -38,19 +40,22 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build macOS Desktop App
+      - name: Build macOS Desktop App (Universal + Ad-hoc Sign)
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://sntbaqwgsvnkmribjgmr.supabase.co' }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_nZVP10hKr9BUuiymQvF1YQ_W9d-VH08' }}
-        run: pnpm tauri build
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app
+          codesign --force --deep --sign - "src-tauri/target/universal-apple-darwin/release/bundle/macos/Play+.app"
+          hdiutil create -volname "Play+" -srcfolder "src-tauri/target/universal-apple-darwin/release/bundle/macos/Play+.app" -ov -format UDZO "src-tauri/target/universal-apple-darwin/release/bundle/Play+_universal.dmg"
 
       - name: Upload macOS Installer (.dmg)
         uses: actions/upload-artifact@v4
         with:
           name: PlayPlus-macOS
           path: |
-            src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/macos/*.app
+            src-tauri/target/universal-apple-darwin/release/bundle/Play+_universal.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
           if-no-files-found: error
           retention-days: 14
 
