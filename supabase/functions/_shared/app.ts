@@ -10,7 +10,7 @@ import { config } from './env.ts';
 import * as filmpire from './filmpire.ts';
 import { FILTERS } from './filters.ts';
 import { NotFoundError, UpstreamError, ValidationError } from './http.ts';
-import { licensedLibraryProvider, resolvePlayback, type PlaybackProvider } from './playback.ts';
+import { licensedLibraryProvider, filmpireViewerProvider, resolvePlayback, type PlaybackProvider } from './playback.ts';
 import { readNewArrivals, readSyncedLists, runCatalogSync } from './sync.ts';
 import * as tmdb from './tmdb.ts';
 import type { ApiConfig, BrowseQuery, FeedRow, HomeFeed, MediaSummary, MediaType, PlaybackResponse, SearchMode } from './types.ts';
@@ -54,7 +54,10 @@ function cacheHeaders(c: Context, seconds: number) {
 }
 
 function playbackProviders(): PlaybackProvider[] {
-  return db ? [licensedLibraryProvider(db)] : [];
+  const list: PlaybackProvider[] = [];
+  if (db) list.push(licensedLibraryProvider(db));
+  list.push(filmpireViewerProvider);
+  return list;
 }
 
 function pickFeatured(rows: FeedRow[], hero: MediaSummary[]): MediaSummary[] {

@@ -139,7 +139,7 @@ export interface WatchAvailability {
   buy: WatchProvider[];
 }
 
-export type PlaybackKind = 'hls' | 'mp4';
+export type PlaybackKind = 'hls' | 'mp4' | 'embed';
 
 export interface PlaybackSource {
   id: string;

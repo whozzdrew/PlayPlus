@@ -60,7 +60,6 @@ export function TitleDetailPage() {
 
   // Player modal state
   const [playerTarget, setPlayerTarget] = useState<{
-    mode: 'stream' | 'trailer';
     season: number;
     episode: number;
     episodeTitle: string | null;
@@ -71,7 +70,6 @@ export function TitleDetailPage() {
     if (searchParams.get('play') === '1' && detail && !playerTarget) {
       const saved = progress.find((p) => p.media_type === type && p.media_id === id && !p.completed);
       setPlayerTarget({
-        mode: 'stream',
         season: type === 'tv' ? saved?.season || defaultSeason : 0,
         episode: type === 'tv' ? saved?.episode || 1 : 0,
         episodeTitle: saved?.episode_title ?? null,
@@ -120,16 +118,11 @@ export function TitleDetailPage() {
 
   const openPlay = (ep?: Episode) => {
     setPlayerTarget({
-      mode: 'stream',
       season: detail.type === 'tv' ? ep?.seasonNumber ?? resumeEntry?.season ?? selectedSeason : 0,
       episode: detail.type === 'tv' ? ep?.episodeNumber ?? resumeEntry?.episode ?? 1 : 0,
       episodeTitle: ep?.name ?? resumeEntry?.episode_title ?? null,
       stillPath: ep?.stillPath ?? resumeEntry?.still_path ?? null,
     });
-  };
-
-  const openTrailer = () => {
-    setPlayerTarget({ mode: 'trailer', season: 0, episode: 0, episodeTitle: null, stillPath: null });
   };
 
   const providers = availQuery.data;
@@ -217,12 +210,6 @@ export function TitleDetailPage() {
                 <PlayIcon />
                 <span>{resumeEntry ? copy.actions.resume : copy.actions.play}</span>
               </button>
-
-              {detail.videos.length > 0 && (
-                <button type="button" className="pp-btn-secondary" onClick={openTrailer}>
-                  <span>{copy.actions.trailer}</span>
-                </button>
-              )}
 
               <button
                 type="button"
@@ -470,7 +457,6 @@ export function TitleDetailPage() {
               ? resumeEntry.position_seconds
               : 0
           }
-          mode={playerTarget.mode}
           onClose={() => setPlayerTarget(null)}
         />
       )}
