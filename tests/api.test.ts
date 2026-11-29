@@ -32,12 +32,30 @@ describe('Play+ API routes', () => {
     expect(res.status).toBe(401);
   });
 
-  it('GET /api/title/movie/27205/playback returns BingeAPI and Embed API Stream sources', async () => {
+  it('GET /api/title/movie/27205/playback prioritizes Español latino and exposes verified providers', async () => {
     const res = await app.request('/api/title/movie/27205/playback');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { available: boolean; sources: Array<{ id: string; url: string }> };
+    const body = (await res.json()) as {
+      available: boolean;
+      resolvedLanguage: string;
+      sources: Array<{ id: string; url: string; audioLanguage?: string }>;
+    };
     expect(body.available).toBe(true);
+    expect(body.resolvedLanguage).toBe('es-419');
+    expect(body.sources[0]?.id).toBe('unlimplay-embed');
     expect(body.sources.some((s) => s.id === 'bingeapi-server' && s.url.includes('bingeapi.st/embed/movie/27205'))).toBe(true);
     expect(body.sources.some((s) => s.id === 'embed-api-stream-server' && s.url.includes('watch.embed-api.stream/embed/movie/27205'))).toBe(true);
+  });
+
+  it('GET /api/providers lists registry and blocks enabling unverified providers', async () => {
+    const listRes = await app.request('/api/providers');
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { providers: Array<{ id: string; enabled: boolean; authorizationStatus: string }> };
+    const playlatin = listBody.providers.find((p) => p.id === 'playlatinsrc');
+    expect(playlatin?.enabled).toBe(false);
+    expect(playlatin?.authorizationStatus).toBe('unverified');
+
+    const toggleRes = await app.request('/api/providers/playlatinsrc/toggle', { method: 'POST' });
+    expect(toggleRes.status).toBe(403);
   });
 });

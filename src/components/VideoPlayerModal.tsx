@@ -1,7 +1,8 @@
-import type { MediaDetail, PlaybackResponse, PlaybackSource } from '@shared/types';
+import type { AudioLanguageCode, MediaDetail, PlaybackResponse, PlaybackSource, UserPlaybackPreferences } from '@shared/types';
 import Hls from 'hls.js';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getStoredPlaybackPrefs } from '@/lib/api';
 import { formatDurationSeconds, formatRuntime } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { useLibrary } from '@/state/useLibrary';
@@ -14,6 +15,7 @@ import {
   PauseIcon,
   PlayIcon,
   PlusIcon,
+  SettingsIcon,
   StarIcon,
   VolumeIcon,
 } from './Icons';
@@ -60,7 +62,22 @@ export function VideoPlayerModal({
   const activeSource: PlaybackSource | null = sources[activeSourceIndex] ?? sources[0] ?? null;
   const [isFullscreen, setIsFullscreen] = useState(startFullscreen);
   const [hudVisible, setHudVisible] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [prefs, setPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
+  const [failoverNotice, setFailoverNotice] = useState<string | null>(null);
   const hudTimerRef = useRef<number | null>(null);
+
+  const updatePrefs = (patch: Partial<UserPlaybackPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('playplus.playback_prefs', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const bumpHud = useCallback(() => {
     setHudVisible(true);
@@ -126,7 +143,15 @@ export function VideoPlayerModal({
 
   const handleSourceFailure = useCallback(() => {
     if (activeSourceIndex + 1 < sources.length) {
+      const nextSrc = sources[activeSourceIndex + 1];
       setUserSourceIndex(activeSourceIndex + 1);
+      if (nextSrc) {
+        setFailoverNotice(
+          lang === 'es'
+            ? `Cambiando automáticamente a ${nextSrc.provider}`
+            : `Automatically switched to ${nextSrc.provider}`,
+        );
+      }
       return;
     }
     if (retryCount >= MAX_RETRIES) {
@@ -136,7 +161,7 @@ export function VideoPlayerModal({
       setIsRetrying(true);
       setCountdown(RETRY_SECONDS);
     }
-  }, [activeSourceIndex, retryCount, sources.length]);
+  }, [activeSourceIndex, lang, retryCount, sources]);
 
   // Record embed playback into Continue Watching / History immediately and listen for postMessage progress
   useEffect(() => {
@@ -421,6 +446,16 @@ export function VideoPlayerModal({
           type="button"
           data-tv-focus="true"
           className="pp-icon-btn"
+          onClick={() => setSettingsOpen((o) => !o)}
+          aria-label={lang === 'es' ? 'Audio y configuración' : 'Audio & Settings'}
+          title={lang === 'es' ? 'Audio, subtítulos y servidores' : 'Audio, subtitles & servers'}
+        >
+          <SettingsIcon />
+        </button>
+        <button
+          type="button"
+          data-tv-focus="true"
+          className="pp-icon-btn"
           onClick={toggleFullscreen}
           aria-label="Fullscreen"
           title={lang === 'es' ? 'Pantalla completa' : 'Fullscreen'}
@@ -695,6 +730,237 @@ export function VideoPlayerModal({
           </p>
         )}
       </div>
+
+      {/* Subtle Language Fallback / Failover Notice */}
+      {(failoverNotice || playback?.languageFallbackNotice) && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 75,
+            padding: '10px 18px',
+            borderRadius: 999,
+            background: 'rgba(14, 15, 20, 0.92)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            color: '#e5e7eb',
+            fontSize: 13,
+            fontWeight: 500,
+            pointerEvents: 'none',
+          }}
+        >
+          {failoverNotice ?? playback?.languageFallbackNotice}
+        </div>
+      )}
+
+      {/* Apple TV-Inspired Audio, Subtitles, Quality & Server Settings Menu */}
+      {settingsOpen && (
+        <div
+          data-tv-scope="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            background: 'rgba(0, 0, 0, 0.72)',
+            backdropFilter: 'blur(18px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 680,
+              maxHeight: '86vh',
+              overflowY: 'auto',
+              background: '#0d0e12',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              borderRadius: 18,
+              padding: 24,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 20,
+              color: '#ffffff',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+                {lang === 'es' ? 'Audio, Subtítulos y Servidor' : 'Audio, Subtitles & Server'}
+              </h3>
+              <button
+                type="button"
+                data-tv-focus="true"
+                data-tv-autofocus="true"
+                className="pp-icon-btn"
+                onClick={() => setSettingsOpen(false)}
+                aria-label={copy.actions.close}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            {/* AUDIO */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#9ca3af' }}>AUDIO</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {(
+                  [
+                    { code: 'es-419' as AudioLanguageCode, label: 'Español latino' },
+                    { code: 'es-ES' as AudioLanguageCode, label: 'Español de España' },
+                    { code: 'en' as AudioLanguageCode, label: 'English / Original' },
+                    { code: 'subtitled' as AudioLanguageCode, label: 'Subtitulado' },
+                  ]
+                )
+                  .filter((opt) => sources.some((s) => s.audioLanguage === opt.code))
+                  .map((opt) => {
+                    const isSelected = activeSource?.audioLanguage === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        data-tv-focus="true"
+                        className={`pp-server-pill ${isSelected ? 'is-active' : ''}`}
+                        onClick={() => {
+                          const matchIdx = sources.findIndex((s) => s.audioLanguage === opt.code);
+                          if (matchIdx >= 0) {
+                            setUserSourceIndex(matchIdx);
+                            setFailoverNotice(null);
+                          }
+                          updatePrefs({ preferredAudio: opt.code });
+                          setSettingsOpen(false);
+                        }}
+                      >
+                        {isSelected && '✓ '}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+
+            {/* SUBTITLES */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#9ca3af' }}>
+                {lang === 'es' ? 'SUBTÍTULOS' : 'SUBTITLES'}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {[
+                  { code: 'off', label: 'Off' },
+                  { code: 'es', label: 'Español' },
+                  { code: 'en', label: 'English' },
+                  { code: 'pt', label: 'Português' },
+                ].map((sub) => {
+                  const isSelected = prefs.preferredSubtitles === sub.code;
+                  return (
+                    <button
+                      key={sub.code}
+                      type="button"
+                      data-tv-focus="true"
+                      className={`pp-server-pill ${isSelected ? 'is-active' : ''}`}
+                      onClick={() => {
+                        updatePrefs({ preferredSubtitles: sub.code });
+                        const v = videoRef.current;
+                        if (v && v.textTracks.length) {
+                          for (let i = 0; i < v.textTracks.length; i++) {
+                            const t = v.textTracks[i];
+                            t.mode = sub.code !== 'off' && t.language.startsWith(sub.code) ? 'showing' : 'disabled';
+                          }
+                        }
+                        setSettingsOpen(false);
+                      }}
+                    >
+                      {isSelected && '✓ '}
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* VIDEO QUALITY */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#9ca3af' }}>
+                {lang === 'es' ? 'CALIDAD DE VIDEO' : 'VIDEO QUALITY'}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {(activeSource?.availableQualities?.length ? activeSource.availableQualities : ['auto']).map((q) => {
+                  const isSelected = prefs.preferredQuality === q;
+                  return (
+                    <button
+                      key={q}
+                      type="button"
+                      data-tv-focus="true"
+                      className={`pp-server-pill ${isSelected ? 'is-active' : ''}`}
+                      onClick={() => {
+                        updatePrefs({ preferredQuality: q });
+                        setSettingsOpen(false);
+                      }}
+                    >
+                      {isSelected && '✓ '}
+                      {q === 'auto' ? 'Auto' : q === '2160p' ? '2160p (4K)' : q}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* PLAYBACK SERVER */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.08em', color: '#9ca3af' }}>
+                {lang === 'es' ? 'SERVIDOR DE REPRODUCCIÓN' : 'PLAYBACK SERVER'}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {sources.map((s, idx) => {
+                  const isSelected = idx === activeSourceIndex;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      data-tv-focus="true"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: isSelected ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)',
+                        border: isSelected ? '1.5px solid #ffffff' : '1px solid rgba(255,255,255,0.08)',
+                        color: '#ffffff',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => {
+                        setUserSourceIndex(idx);
+                        setIsRetrying(false);
+                        setHasPermanentError(false);
+                        setFailoverNotice(null);
+                        setSettingsOpen(false);
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 600 }}>
+                          {isSelected ? '✓ ' : ''}
+                          {s.provider}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>
+                          {s.audioLabel ?? 'Multi-audio'} · {s.label}
+                        </div>
+                      </div>
+                      <span className="pp-badge" style={{ fontSize: 11 }}>
+                        {s.availabilityStatus === 'unavailable' ? 'Offline' : 'Disponible'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

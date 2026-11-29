@@ -141,13 +141,54 @@ export interface WatchAvailability {
 
 export type PlaybackKind = 'hls' | 'mp4' | 'embed';
 
+export type AudioLanguageCode = 'es-419' | 'es-ES' | 'en' | 'pt' | 'original' | 'subtitled';
+
+export interface ProviderCapabilities {
+  supportsMovies: boolean;
+  supportsSeries: boolean;
+  supportsIframe: boolean;
+  supportsHls: boolean;
+  supportsAudioTracks: boolean;
+  supportsSubtitles: boolean;
+  supportsQualitySelection: boolean;
+  supportedLanguages: AudioLanguageCode[];
+  supportedQualities: string[];
+}
+
+export interface ProviderDescriptor {
+  id: string;
+  name: string;
+  enabled: boolean;
+  integrationType: 'iframe' | 'hls_api' | 'hybrid' | 'unverified';
+  documentationUrl: string;
+  authorizationStatus: 'verified' | 'unverified' | 'disabled';
+  priority: number;
+  lastHealthCheck: string | null;
+  failedRequests: number;
+  capabilities: ProviderCapabilities;
+}
+
+export interface UserPlaybackPreferences {
+  preferredAudio: AudioLanguageCode;
+  secondaryAudio: AudioLanguageCode;
+  thirdAudio: AudioLanguageCode;
+  preferredSubtitles: string;
+  preferredQuality: string;
+  preferredProvider: string;
+}
+
 export interface PlaybackSource {
   id: string;
+  providerId?: string;
   provider: string;
   kind: PlaybackKind;
   url: string;
   label: string;
   license: string;
+  audioLanguage?: AudioLanguageCode;
+  audioLabel?: string;
+  availableQualities?: string[];
+  availabilityStatus?: 'available' | 'unavailable';
   subtitles: { lang: string; label: string; url: string }[];
 }
 
@@ -155,6 +196,9 @@ export interface PlaybackResponse {
   available: boolean;
   sources: PlaybackSource[];
   trailer: Video | null;
+  resolvedLanguage?: AudioLanguageCode | null;
+  availableLanguages?: AudioLanguageCode[];
+  languageFallbackNotice?: string | null;
 }
 
 export interface ApiConfig {

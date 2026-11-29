@@ -10,10 +10,17 @@ import { config } from './env.ts';
 import * as filmpire from './filmpire.ts';
 import { FILTERS } from './filters.ts';
 import { NotFoundError, UpstreamError, ValidationError } from './http.ts';
-import { licensedLibraryProvider, bingeAndEmbedApiProvider, resolvePlayback, type PlaybackProvider } from './playback.ts';
+import {
+  ALL_ADAPTERS,
+  licensedLibraryProvider,
+  PROVIDER_REGISTRY,
+  resolvePlaybackDetailed,
+  testProviderConnectivity,
+  type PlaybackProvider,
+} from './playback.ts';
 import { readNewArrivals, readSyncedLists, runCatalogSync } from './sync.ts';
 import * as tmdb from './tmdb.ts';
-import type { ApiConfig, BrowseQuery, FeedRow, HomeFeed, MediaSummary, MediaType, PlaybackResponse, SearchMode } from './types.ts';
+import type { ApiConfig, AudioLanguageCode, BrowseQuery, FeedRow, HomeFeed, MediaSummary, MediaType, SearchMode } from './types.ts';
 
 export const API_VERSION = '0.1.0';
 
@@ -56,7 +63,7 @@ function cacheHeaders(c: Context, seconds: number) {
 function playbackProviders(): PlaybackProvider[] {
   const list: PlaybackProvider[] = [];
   if (db) list.push(licensedLibraryProvider(db));
-  list.push(bingeAndEmbedApiProvider);
+  list.push(...ALL_ADAPTERS);
   return list;
 }
 
@@ -242,8 +249,28 @@ export function createApp() {
       },
       lastSync: syncRes.data?.[0] ?? null,
       recentSyncs: syncRes.data ?? [],
-      providers: baseProviders,
+      providers: PROVIDER_REGISTRY,
     });
+  });
+
+  api.get('/providers', (c) => c.json({ providers: PROVIDER_REGISTRY }));
+
+  api.post('/providers/:id/test', async (c) => {
+    const providerId = c.req.param('id');
+    const result = await testProviderConnectivity(providerId);
+    return c.json(result, result.status === 403 ? 403 : result.status === 404 ? 404 : 200);
+  });
+
+  api.post('/providers/:id/toggle', async (c) => {
+    const providerId = c.req.param('id');
+    const desc = PROVIDER_REGISTRY.find((p) => p.id === providerId);
+    if (!desc) throw new NotFoundError('Provider not found');
+    if (desc.authorizationStatus !== 'verified') {
+      return c.json({ error: { code: 'unauthorized_provider', message: 'Cannot enable unverified provider' } }, 403);
+    }
+    desc.enabled = !desc.enabled;
+    cache.clear();
+    return c.json({ provider: desc });
   });
 
   api.get('/title/:type/:id', async (c) => {
@@ -290,14 +317,38 @@ export function createApp() {
     const season = type === 'tv' ? Number(c.req.query('season') ?? 1) : 0;
     const episode = type === 'tv' ? Number(c.req.query('episode') ?? 1) : 0;
     if (!Number.isInteger(season) || !Number.isInteger(episode) || season < 0 || episode < 0) throw new ValidationError('Invalid episode');
-    const [sources, detail] = await Promise.all([
-      cache.wrap(`play:${type}:${id}:${season}:${episode}:${region}`, TTL.playback, () =>
-        resolvePlayback(playbackProviders(), { type, id, season, episode, region }),
-      ),
-      cache.wrap(`detail:${type}:${id}`, TTL.detail, () => filmpire.fetchDetail(type, id)).catch(() => null),
-    ]);
+
+    const preferredAudio = (c.req.query('preferred_audio') as AudioLanguageCode | undefined) ?? 'es-419';
+    const secondaryAudio = (c.req.query('secondary_audio') as AudioLanguageCode | undefined) ?? 'es-ES';
+    const thirdAudio = (c.req.query('third_audio') as AudioLanguageCode | undefined) ?? 'en';
+    const preferredSubtitles = c.req.query('preferred_subtitles') ?? 'es';
+    const preferredQuality = c.req.query('preferred_quality') ?? 'auto';
+    const preferredProvider = c.req.query('preferred_provider') ?? 'auto';
+
+    const detail = await cache.wrap(`detail:${type}:${id}`, TTL.detail, () => filmpire.fetchDetail(type, id)).catch(() => null);
     const trailer = detail?.videos.find((v) => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser')) ?? detail?.videos[0] ?? null;
-    const body: PlaybackResponse = { available: sources.length > 0, sources, trailer };
+    const cacheKey = `play:${type}:${id}:${season}:${episode}:${region}:${preferredAudio}:${preferredSubtitles}:${preferredProvider}`;
+    const body = await cache.wrap(cacheKey, TTL.playback, () =>
+      resolvePlaybackDetailed(
+        playbackProviders(),
+        {
+          type,
+          id,
+          season,
+          episode,
+          region,
+          preferences: {
+            preferredAudio,
+            secondaryAudio,
+            thirdAudio,
+            preferredSubtitles,
+            preferredQuality,
+            preferredProvider,
+          },
+        },
+        trailer,
+      ),
+    );
     c.header('Cache-Control', 'private, max-age=60');
     return c.json(body);
   });

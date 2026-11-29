@@ -9,11 +9,31 @@ import type {
   MediaType,
   Paged,
   PlaybackResponse,
+  ProviderDescriptor,
   SearchMode,
   SeasonDetail,
+  UserPlaybackPreferences,
   WatchAvailability,
 } from '@shared/types';
 import { directFilmpire } from './directFilmpire';
+
+export function getStoredPlaybackPrefs(): UserPlaybackPreferences {
+  const defaults: UserPlaybackPreferences = {
+    preferredAudio: 'es-419',
+    secondaryAudio: 'es-ES',
+    thirdAudio: 'en',
+    preferredSubtitles: 'es',
+    preferredQuality: 'auto',
+    preferredProvider: 'auto',
+  };
+  try {
+    const raw = localStorage.getItem('playplus.playback_prefs');
+    if (!raw) return defaults;
+    return { ...defaults, ...(JSON.parse(raw) as Partial<UserPlaybackPreferences>) };
+  } catch {
+    return defaults;
+  }
+}
 
 function resolveBaseUrl(): string {
   const explicit = import.meta.env.VITE_API_BASE_URL as string | undefined;
@@ -96,14 +116,52 @@ export const api = {
     withNativeFallback<SeasonDetail>(`/title/tv/${id}/season/${season}`, () => directFilmpire.season(id, season)),
   availability: (type: MediaType, id: number, region: string) =>
     request<WatchAvailability>(`/title/${type}/${id}/availability?region=${encodeURIComponent(region)}`),
-  playback: (type: MediaType, id: number, opts: { season?: number; episode?: number; region?: string } = {}) => {
+  playback: (
+    type: MediaType,
+    id: number,
+    opts: { season?: number; episode?: number; region?: string; preferences?: Partial<UserPlaybackPreferences> } = {},
+  ) => {
+    const prefs = { ...getStoredPlaybackPrefs(), ...opts.preferences };
     const p = new URLSearchParams();
     if (opts.season !== undefined) p.set('season', String(opts.season));
     if (opts.episode !== undefined) p.set('episode', String(opts.episode));
     if (opts.region) p.set('region', opts.region);
+    p.set('preferred_audio', prefs.preferredAudio);
+    p.set('secondary_audio', prefs.secondaryAudio);
+    p.set('third_audio', prefs.thirdAudio);
+    p.set('preferred_subtitles', prefs.preferredSubtitles);
+    p.set('preferred_quality', prefs.preferredQuality);
+    p.set('preferred_provider', prefs.preferredProvider);
     const qs = p.toString();
     return withNativeFallback<PlaybackResponse>(`/title/${type}/${id}/playback${qs ? `?${qs}` : ''}`, () =>
       directFilmpire.playback(type, id, opts),
     );
   },
+  providers: () => request<{ providers: ProviderDescriptor[] }>('/providers'),
+  testProvider: async (id: string) => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (ANON_KEY && BASE.includes('/functions/v1/')) {
+      headers.apikey = ANON_KEY;
+      headers.Authorization = `Bearer ${ANON_KEY}`;
+    }
+    const res = await fetch(`${BASE}/providers/${encodeURIComponent(id)}/test`, { method: 'POST', headers });
+    return (await res.json()) as { ok: boolean; status: number; latencyMs: number; message: string };
+  },
+  toggleProvider: async (id: string) => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (ANON_KEY && BASE.includes('/functions/v1/')) {
+      headers.apikey = ANON_KEY;
+      headers.Authorization = `Bearer ${ANON_KEY}`;
+    }
+    const res = await fetch(`${BASE}/providers/${encodeURIComponent(id)}/toggle`, { method: 'POST', headers });
+    if (!res.ok) throw new ApiError(res.status, 'forbidden', 'Cannot toggle unverified provider');
+    return (await res.json()) as { provider: ProviderDescriptor };
+  },
+  adminStatus: () =>
+    request<{
+      catalogDb: boolean;
+      totals: { total: number; movies: number; series: number; sources: number };
+      lastSync: { started_at?: string; status?: string; items_upserted?: number; error?: string } | null;
+      providers: ProviderDescriptor[];
+    }>('/admin/status'),
 };

@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import type { AudioLanguageCode, UserPlaybackPreferences } from '@shared/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { TrashIcon } from '@/components/Icons';
-import { api } from '@/lib/api';
+import { api, getStoredPlaybackPrefs } from '@/lib/api';
 import { useAuth } from '@/state/AuthContext';
 
 const REGIONS = ['US', 'ES', 'MX', 'AR', 'CO', 'CL', 'GB', 'CA', 'FR', 'DE', 'IT', 'JP'];
@@ -27,7 +28,24 @@ export function ProfilePage() {
     signOut,
   } = useAuth();
 
+  const queryClient = useQueryClient();
   const configQuery = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 5 * 60 * 1000 });
+  const adminQuery = useQuery({ queryKey: ['admin-status'], queryFn: api.adminStatus, staleTime: 30_000 });
+
+  const [playbackPrefs, setPlaybackPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
+  const [providerTestResult, setProviderTestResult] = useState<Record<string, string>>({});
+
+  const updatePlaybackPrefs = (patch: Partial<UserPlaybackPreferences>) => {
+    setPlaybackPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('playplus.playback_prefs', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -229,13 +247,71 @@ export function ProfilePage() {
           </div>
         </section>
 
-        {/* Backend Status */}
-        <section className="pp-panel">
-          <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700 }}>{copy.profile.backendStatus}</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, fontSize: 13 }}>
+        {/* Playback Audio & Subtitle Preferences */}
+        <section className="pp-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+            {lang === 'es' ? 'Preferencias de Audio y Reproducción' : 'Audio & Playback Preferences'}
+          </h2>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{lang === 'es' ? 'Audio preferido' : 'Preferred Audio'}</span>
+            <select
+              className="pp-select"
+              value={playbackPrefs.preferredAudio}
+              onChange={(e) => updatePlaybackPrefs({ preferredAudio: e.target.value as AudioLanguageCode })}
+            >
+              <option value="es-419">Español latino</option>
+              <option value="es-ES">Español de España (Castellano)</option>
+              <option value="en">English</option>
+              <option value="pt">Português</option>
+              <option value="original">Audio original</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{lang === 'es' ? 'Subtítulos preferidos' : 'Preferred Subtitles'}</span>
+            <select
+              className="pp-select"
+              value={playbackPrefs.preferredSubtitles}
+              onChange={(e) => updatePlaybackPrefs({ preferredSubtitles: e.target.value })}
+            >
+              <option value="es">Español</option>
+              <option value="en">English</option>
+              <option value="pt">Português</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{lang === 'es' ? 'Calidad preferida' : 'Preferred Quality'}</span>
+            <select
+              className="pp-select"
+              value={playbackPrefs.preferredQuality}
+              onChange={(e) => updatePlaybackPrefs({ preferredQuality: e.target.value })}
+            >
+              <option value="auto">Auto</option>
+              <option value="2160p">2160p (4K)</option>
+              <option value="1080p">1080p</option>
+              <option value="720p">720p</option>
+            </select>
+          </div>
+        </section>
+
+        {/* Backend & Admin Provider Management */}
+        <section className="pp-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+            {lang === 'es' ? 'Administración de Proveedores y Catálogo' : 'Provider & Catalog Administration'}
+          </h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, fontSize: 13 }}>
             <div>
-              <div style={{ color: 'var(--text-muted)' }}>Catalog Source</div>
-              <div style={{ fontWeight: 600 }}>Filmpire ({configQuery.data?.capabilities.catalogDb ? 'Postgres Sync' : 'Live'})</div>
+              <div style={{ color: 'var(--text-muted)' }}>Total Títulos DB</div>
+              <div style={{ fontWeight: 600 }}>{adminQuery.data?.totals.total ?? 0}</div>
+            </div>
+            <div>
+              <div style={{ color: 'var(--text-muted)' }}>Películas / Series</div>
+              <div style={{ fontWeight: 600 }}>
+                {adminQuery.data?.totals.movies ?? 0} / {adminQuery.data?.totals.series ?? 0}
+              </div>
             </div>
             <div>
               <div style={{ color: 'var(--text-muted)' }}>TMDB Enrichment</div>
@@ -245,12 +321,72 @@ export function ProfilePage() {
               <div style={{ color: 'var(--text-muted)' }}>Supabase Auth & RLS</div>
               <div style={{ fontWeight: 600 }}>{configured ? 'Connected' : 'Local mode'}</div>
             </div>
-            <div>
-              <div style={{ color: 'var(--text-muted)' }}>Playback Providers</div>
-              <div style={{ fontWeight: 600 }}>
-                {configQuery.data?.capabilities.playback.length ? configQuery.data.capabilities.playback.join(', ') : 'Trailers only'}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {(adminQuery.data?.providers ?? []).map((prov) => (
+              <div
+                key={prov.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                }}
+              >
+                <div style={{ minWidth: 200, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700 }}>
+                    <span>{prov.name}</span>
+                    <span className="pp-badge" style={{ fontSize: 11 }}>
+                      {prov.authorizationStatus === 'verified' ? (prov.enabled ? 'Activo' : 'Desactivado') : 'No verificado'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Idiomas: {prov.capabilities.supportedLanguages.length ? prov.capabilities.supportedLanguages.join(', ') : 'Ninguno'} ·{' '}
+                    Calidades: {prov.capabilities.supportedQualities.length ? prov.capabilities.supportedQualities.join(', ') : '—'} ·{' '}
+                    Fallos: {prov.failedRequests}
+                  </div>
+                  {providerTestResult[prov.id] && (
+                    <div style={{ fontSize: 12, color: 'var(--text-silver)', marginTop: 4 }}>{providerTestResult[prov.id]}</div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="pp-btn-secondary pp-btn-sm"
+                    onClick={async () => {
+                      setProviderTestResult((r) => ({ ...r, [prov.id]: 'Probando...' }));
+                      try {
+                        const res = await api.testProvider(prov.id);
+                        setProviderTestResult((r) => ({ ...r, [prov.id]: res.message }));
+                        queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+                      } catch {
+                        setProviderTestResult((r) => ({ ...r, [prov.id]: 'Error de red' }));
+                      }
+                    }}
+                  >
+                    Probar
+                  </button>
+                  <button
+                    type="button"
+                    className="pp-btn-secondary pp-btn-sm"
+                    disabled={prov.authorizationStatus !== 'verified'}
+                    onClick={async () => {
+                      await api.toggleProvider(prov.id);
+                      queryClient.invalidateQueries({ queryKey: ['admin-status'] });
+                    }}
+                  >
+                    {prov.enabled ? 'Desactivar' : 'Activar'}
+                  </button>
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         </section>
       </div>
