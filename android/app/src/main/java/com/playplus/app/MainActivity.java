@@ -47,6 +47,16 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void sendSpaceKey() {
+            final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            webView.post(() -> {
+                webView.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE));
+                webView.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE));
+            });
+        }
+
+        @JavascriptInterface
         public void sendSeekKey(boolean forward) {
             final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
             if (webView == null) return;
@@ -84,7 +94,7 @@ public class MainActivity extends BridgeActivity {
 
     private void emitKey(WebView webView, String key, int keyCode) {
         webView.evaluateJavascript(
-            "window.dispatchEvent(new KeyboardEvent('keydown', { key: '" + key + "', keyCode: " + keyCode + ", bubbles: true, cancelable: true }));",
+            "(function(){var t=document.activeElement&&document.activeElement!==document.body?document.activeElement:window;t.dispatchEvent(new KeyboardEvent('keydown',{key:'" + key + "',keyCode:" + keyCode + ",which:" + keyCode + ",bubbles:true,cancelable:true}));})();",
             null
         );
     }

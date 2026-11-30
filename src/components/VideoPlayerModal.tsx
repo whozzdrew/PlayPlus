@@ -57,7 +57,6 @@ export function VideoPlayerModal({
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const facilitoReadyRef = useRef(false);
-  const [embedFocused, setEmbedFocused] = useState(false);
 
   const sources = playback?.sources ?? [];
   const [userSourceIndex, setUserSourceIndex] = useState<number | null>(null);
@@ -82,34 +81,34 @@ export function VideoPlayerModal({
     });
   };
 
-  const shouldKeepHudPinned = settingsOpen || (activeSource?.kind === 'embed' && !embedFocused);
+  const scheduleHudAutoHide = useCallback(() => {
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    if (isFullscreen && startFullscreen && !settingsOpen) {
+      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 5000);
+    }
+  }, [isFullscreen, settingsOpen, startFullscreen]);
 
   const bumpHud = useCallback(() => {
     setHudVisible(true);
-    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
-    if (isFullscreen && startFullscreen && !shouldKeepHudPinned) {
-      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 4000);
-    }
-  }, [isFullscreen, shouldKeepHudPinned, startFullscreen]);
+    scheduleHudAutoHide();
+  }, [scheduleHudAutoHide]);
 
   useEffect(() => {
-    if (!isFullscreen || !startFullscreen || shouldKeepHudPinned) {
+    if (!isFullscreen || !startFullscreen || settingsOpen) {
       setHudVisible(true);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       return;
     }
-    bumpHud();
-    const wake = () => bumpHud();
-    window.addEventListener('keydown', wake, true);
-    window.addEventListener('mousemove', wake);
-    window.addEventListener('pointerdown', wake);
+    if (hudVisible) scheduleHudAutoHide();
+    const wakePointer = () => bumpHud();
+    window.addEventListener('mousemove', wakePointer);
+    window.addEventListener('pointerdown', wakePointer);
     return () => {
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
-      window.removeEventListener('keydown', wake, true);
-      window.removeEventListener('mousemove', wake);
-      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('mousemove', wakePointer);
+      window.removeEventListener('pointerdown', wakePointer);
     };
-  }, [bumpHud, isFullscreen, shouldKeepHudPinned, startFullscreen]);
+  }, [bumpHud, hudVisible, isFullscreen, scheduleHudAutoHide, settingsOpen, startFullscreen]);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -334,12 +333,10 @@ export function VideoPlayerModal({
       // cross-origin: focusing the element is enough
     }
     setNativeEmbedMode(true);
-    setEmbedFocused(true);
   }, []);
 
   const returnToControls = useCallback(() => {
     setNativeEmbedMode(false);
-    setEmbedFocused(false);
     setHudVisible(true);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
     window.requestAnimationFrame(() => {
@@ -365,12 +362,10 @@ export function VideoPlayerModal({
     return () => setNativeEmbedMode(false);
   }, []);
 
-  // When focus leaves the iframe by any means, drop the "controlling player" state
   useEffect(() => {
     const onFocusIn = () => {
       if (document.activeElement?.tagName !== 'IFRAME') {
         setNativeEmbedMode(false);
-        setEmbedFocused(false);
       }
     };
     document.addEventListener('focusin', onFocusIn);
@@ -378,33 +373,62 @@ export function VideoPlayerModal({
   }, []);
 
   const toggleEmbedPlayback = useCallback(() => {
-    const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
-    bridge?.tapCenter?.();
-    try {
-      iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ source: 'bingeapi_host', command: 'toggle' }), '*');
-      iframeRef.current?.contentWindow?.postMessage({ source: 'playplus', command: 'toggle' }, '*');
-    } catch {
-      // ignore cross-origin postMessage errors
+    if (activeSource?.providerId === 'bingeapi') {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ source: 'bingeapi_host', command: 'toggle' }), '*');
+      } catch {
+        // ignore cross-origin postMessage errors
+      }
+      setPlaying((p) => !p);
+      return;
+    }
+
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const frame = iframeRef.current;
+    frame?.focus();
+    const bridge = (
+      window as unknown as {
+        PlayPlusNative?: { sendSpaceKey?: () => void; tapCenter?: () => void };
+      }
+    ).PlayPlusNative;
+    if (bridge?.sendSpaceKey) {
+      bridge.sendSpaceKey();
+    } else {
+      bridge?.tapCenter?.();
+    }
+    if (prevFocus && prevFocus !== frame && hudVisible) {
+      window.setTimeout(() => prevFocus.focus({ preventScroll: true }), 120);
     }
     setPlaying((p) => !p);
-  }, []);
+  }, [activeSource?.providerId, hudVisible]);
 
   const seekEmbed = useCallback(
     (delta: number) => {
       const target = Math.max(0, Math.floor(currentTime + delta));
+      if (activeSource?.providerId === 'bingeapi') {
+        try {
+          iframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ source: 'bingeapi_host', command: 'seek', time: target }),
+            '*',
+          );
+        } catch {
+          // ignore cross-origin postMessage errors
+        }
+        setCurrentTime(target);
+        return;
+      }
+
+      const prevFocus = document.activeElement as HTMLElement | null;
+      const frame = iframeRef.current;
+      frame?.focus();
       const bridge = (window as unknown as { PlayPlusNative?: { sendSeekKey?: (forward: boolean) => void } }).PlayPlusNative;
       bridge?.sendSeekKey?.(delta > 0);
-      try {
-        iframeRef.current?.contentWindow?.postMessage(
-          JSON.stringify({ source: 'bingeapi_host', command: 'seek', time: target }),
-          '*',
-        );
-      } catch {
-        // ignore cross-origin postMessage errors
+      if (prevFocus && prevFocus !== frame && hudVisible) {
+        window.setTimeout(() => prevFocus.focus({ preventScroll: true }), 120);
       }
       setCurrentTime(target);
     },
-    [currentTime],
+    [activeSource?.providerId, currentTime, hudVisible],
   );
 
   useEffect(() => {
@@ -414,7 +438,6 @@ export function VideoPlayerModal({
         e.preventDefault();
         e.stopImmediatePropagation();
         setNativeEmbedMode(false);
-        setEmbedFocused(false);
         setHudVisible(true);
         setSettingsOpen((o) => !o);
         return;
@@ -437,59 +460,65 @@ export function VideoPlayerModal({
           e.preventDefault();
           e.stopImmediatePropagation();
           toggleEmbedPlayback();
-          bumpHud();
           return;
         }
         if (e.key === 'MediaFastForward' || kc === 90) {
           e.preventDefault();
           e.stopImmediatePropagation();
           seekEmbed(10);
-          bumpHud();
           return;
         }
         if (e.key === 'MediaRewind' || kc === 89) {
           e.preventDefault();
           e.stopImmediatePropagation();
           seekEmbed(-10);
-          bumpHud();
           return;
         }
 
         if (!settingsOpen && isFullscreen) {
-          if (!hudVisible || embedFocused) {
+          if (!hudVisible) {
             if (e.key === 'Enter' || e.key === ' ' || kc === 13 || kc === 23) {
               e.preventDefault();
               e.stopImmediatePropagation();
               toggleEmbedPlayback();
-              bumpHud();
               return;
             }
             if (e.key === 'ArrowLeft' || kc === 21) {
               e.preventDefault();
               e.stopImmediatePropagation();
               seekEmbed(-10);
-              bumpHud();
               return;
             }
             if (e.key === 'ArrowRight' || kc === 22) {
               e.preventDefault();
               e.stopImmediatePropagation();
               seekEmbed(10);
-              bumpHud();
               return;
             }
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || kc === 19 || kc === 20) {
               e.preventDefault();
               e.stopImmediatePropagation();
               returnToControls();
+              scheduleHudAutoHide();
               return;
             }
-          } else if (e.key === 'ArrowDown' || kc === 20) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            setEmbedFocused(true);
-            setHudVisible(false);
-            return;
+          } else {
+            // HUD is visible: reset auto-hide timer on any navigation; Down hides HUD back to fullscreen movie
+            if (e.key === 'ArrowDown' || kc === 20) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              setHudVisible(false);
+              return;
+            }
+            if (e.key === 'ArrowUp' || kc === 19) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              scheduleHudAutoHide();
+              return;
+            }
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || kc === 21 || kc === 22) {
+              scheduleHudAutoHide();
+            }
           }
         }
         return;
@@ -523,27 +552,35 @@ export function VideoPlayerModal({
         e.preventDefault();
         videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
         bumpHud();
-      } else if (!settingsOpen && isFullscreen && !hudVisible) {
-        if (e.key === 'Enter' || kc === 13 || kc === 23) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
-          else videoRef.current.pause();
-          bumpHud();
-        } else if (e.key === 'ArrowLeft' || kc === 21) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
-          bumpHud();
-        } else if (e.key === 'ArrowRight' || kc === 22) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
-          bumpHud();
-        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || kc === 19 || kc === 20) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          bumpHud();
+      } else if (!settingsOpen && isFullscreen) {
+        if (!hudVisible) {
+          if (e.key === 'Enter' || kc === 13 || kc === 23) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (videoRef.current.paused) videoRef.current.play().catch(() => undefined);
+            else videoRef.current.pause();
+            bumpHud();
+          } else if (e.key === 'ArrowLeft' || kc === 21) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
+            bumpHud();
+          } else if (e.key === 'ArrowRight' || kc === 22) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 10);
+            bumpHud();
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || kc === 19 || kc === 20) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            bumpHud();
+            window.requestAnimationFrame(() => {
+              const btn = containerRef.current?.querySelector<HTMLElement>('.pp-video-controls [data-tv-autofocus="true"], .pp-player-header [data-tv-focus="true"]');
+              btn?.focus({ preventScroll: true });
+            });
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || (kc >= 19 && kc <= 22)) {
+          scheduleHudAutoHide();
         }
       }
     };
@@ -553,11 +590,11 @@ export function VideoPlayerModal({
     activeSource?.kind,
     bumpHud,
     closeSettingsAndRefocus,
-    embedFocused,
     hudVisible,
     isFullscreen,
     onClose,
     returnToControls,
+    scheduleHudAutoHide,
     seekEmbed,
     settingsOpen,
     startFullscreen,
