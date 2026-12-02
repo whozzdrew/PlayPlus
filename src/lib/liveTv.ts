@@ -193,107 +193,6 @@ function parseRawM3u(m3u: string, forcedCategory?: LiveChannel['category']): Omi
   return out;
 }
 
-interface PlutoTimeline {
-  title?: string;
-  start?: string;
-  stop?: string;
-  episode?: { description?: string; name?: string };
-}
-
-interface PlutoChannel {
-  _id?: string;
-  slug?: string;
-  name?: string;
-  number?: number;
-  category?: string;
-  isStitched?: boolean;
-  colorLogoPNG?: { path?: string };
-  logo?: { path?: string };
-  stitched?: { urls?: Array<{ type?: string; url?: string }> };
-  timelines?: PlutoTimeline[];
-}
-
-function makeUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
-function personalizePlutoUrl(rawUrl: string, deviceId: string, sid: string): string {
-  try {
-    const u = new URL(rawUrl);
-    u.searchParams.set('appName', 'web');
-    u.searchParams.set('appVersion', 'unknown');
-    u.searchParams.set('deviceType', 'web');
-    u.searchParams.set('deviceMake', 'Chrome');
-    u.searchParams.set('deviceModel', 'web');
-    u.searchParams.set('deviceDNT', '0');
-    u.searchParams.set('deviceId', deviceId);
-    u.searchParams.set('sid', sid);
-    u.searchParams.set('serverSideAds', 'false');
-    u.searchParams.set('includeExtendedEvents', 'false');
-    return u.toString();
-  } catch {
-    return rawUrl;
-  }
-}
-
-async function fetchPlutoChannels(): Promise<Omit<LiveChannel, 'number' | 'status'>[]> {
-  try {
-    const now = Date.now();
-    const start = new Date(now - 60 * 60_000).toISOString();
-    const stop = new Date(now + 6 * 3600_000).toISOString();
-    const url = `https://api.pluto.tv/v2/channels?start=${encodeURIComponent(start)}&stop=${encodeURIComponent(stop)}`;
-    const rawText = await fetchTextCorsSafe(url, 9000);
-    if (!rawText) return [];
-    const data = JSON.parse(rawText) as PlutoChannel[];
-    if (!Array.isArray(data)) return [];
-
-    const deviceId = makeUuid();
-    const sid = makeUuid();
-    const out: Omit<LiveChannel, 'number' | 'status'>[] = [];
-
-    for (const ch of data) {
-      const hlsUrl = ch.stitched?.urls?.find((u) => u.url && u.url.includes('.m3u8'))?.url;
-      if (!ch.isStitched || !hlsUrl || !ch.name) continue;
-
-      const programs: EpgProgram[] = [];
-      for (const tl of ch.timelines ?? []) {
-        const s = tl.start ? Date.parse(tl.start) : 0;
-        const e = tl.stop ? Date.parse(tl.stop) : 0;
-        if (!tl.title || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) continue;
-        const epName = tl.episode?.name && tl.episode.name !== tl.title ? ` — ${tl.episode.name}` : '';
-        programs.push({
-          title: `${tl.title}${epName}`,
-          desc: tl.episode?.description,
-          start: s,
-          stop: e,
-        });
-      }
-      programs.sort((a, b) => a.start - b.start);
-
-      out.push({
-        id: `pluto-${ch._id || ch.slug || out.length}`,
-        tvgId: ch.slug || ch._id || ch.name,
-        name: ch.name.trim(),
-        logo: ch.colorLogoPNG?.path || ch.logo?.path || null,
-        category: normalizeCategory(ch.category || ''),
-        url: personalizePlutoUrl(hlsUrl, deviceId, sid),
-        programs,
-      });
-    }
-
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 const CATEGORY_BASE_NUM: Record<LiveChannel['category'], number> = {
   Entertainment: 101,
   General: 151,
@@ -313,8 +212,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
 
   const isSpanish = ['mx', 'es', 'ar', 'co', 'cl', 'pe'].includes(code);
 
-  const [plutoRes, countryRes, spaRes] = await Promise.allSettled([
-    fetchPlutoChannels(),
+  const [countryRes, spaRes] = await Promise.allSettled([
     fetch(countryUrl, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : '')),
     isSpanish
       ? fetch('https://iptv-org.github.io/iptv/languages/spa.m3u', { signal: AbortSignal.timeout(10000) }).then((r) =>
@@ -323,7 +221,6 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
       : Promise.resolve(''),
   ]);
 
-  const plutoChannels = plutoRes.status === 'fulfilled' ? plutoRes.value : [];
   const rawCountry = countryRes.status === 'fulfilled' ? parseRawM3u(countryRes.value) : [];
   const rawSpaSportsMovies =
     spaRes.status === 'fulfilled' && spaRes.value
@@ -334,7 +231,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
   const seenNames = new Set<string>();
   const merged: Omit<LiveChannel, 'number' | 'status'>[] = [];
 
-  for (const ch of [...rawCountry, ...plutoChannels, ...rawSpaSportsMovies]) {
+  for (const ch of [...rawCountry, ...rawSpaSportsMovies]) {
     const normName = ch.name.toLowerCase();
     if (seenUrls.has(ch.url) || seenNames.has(normName)) continue;
     seenUrls.add(ch.url);
@@ -346,7 +243,7 @@ export async function fetchLiveChannels(countryCode: string): Promise<{ channels
   const numbered: LiveChannel[] = merged.map((ch) => ({
     ...ch,
     number: counters[ch.category]++,
-    status: ch.programs && ch.programs.length > 0 ? 'active' : 'checking',
+    status: 'checking',
   }));
 
   numbered.sort((a, b) => a.number - b.number);

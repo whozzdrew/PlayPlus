@@ -31,7 +31,6 @@ async fn filmpire_fetch(path: String, accept: String) -> Result<String, String> 
 async fn http_get_text(url: String) -> Result<String, String> {
     let allowed = [
         "https://iptv-epg.org/",
-        "https://api.pluto.tv/",
         "https://iptv-org.github.io/",
         "https://i.mjh.nz/",
         "https://raw.githubusercontent.com/",

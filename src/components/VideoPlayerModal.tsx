@@ -84,7 +84,7 @@ export function VideoPlayerModal({
   const scheduleHudAutoHide = useCallback(() => {
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
     if (isFullscreen && startFullscreen && !settingsOpen) {
-      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 5000);
+      hudTimerRef.current = window.setTimeout(() => setHudVisible(false), 3500);
     }
   }, [isFullscreen, settingsOpen, startFullscreen]);
 
@@ -94,21 +94,48 @@ export function VideoPlayerModal({
   }, [scheduleHudAutoHide]);
 
   useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        PlayPlusNative?: { setTvCursorMode?: (active: boolean) => void };
+      }
+    ).PlayPlusNative;
+    const enableCursor = Boolean(
+      isFullscreen && startFullscreen && activeSource?.kind === 'embed' && !settingsOpen,
+    );
+    bridge?.setTvCursorMode?.(enableCursor);
+    return () => {
+      bridge?.setTvCursorMode?.(false);
+    };
+  }, [activeSource?.kind, isFullscreen, settingsOpen, startFullscreen]);
+
+  useEffect(() => {
     if (!isFullscreen || !startFullscreen || settingsOpen) {
       setHudVisible(true);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       return;
     }
     if (hudVisible) scheduleHudAutoHide();
-    const wakePointer = () => bumpHud();
+    const wakePointer = (e: MouseEvent) => {
+      if (activeSource?.kind === 'embed' && e.clientY > 110) return;
+      bumpHud();
+    };
+    const onCursorEdge = (e: Event) => {
+      const nearTop = Boolean((e as CustomEvent<{ nearTop?: boolean }>).detail?.nearTop);
+      if (nearTop) {
+        setHudVisible(true);
+        if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      } else {
+        setHudVisible(false);
+      }
+    };
     window.addEventListener('mousemove', wakePointer);
-    window.addEventListener('pointerdown', wakePointer);
+    window.addEventListener('playplus:cursor-edge', onCursorEdge);
     return () => {
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       window.removeEventListener('mousemove', wakePointer);
-      window.removeEventListener('pointerdown', wakePointer);
+      window.removeEventListener('playplus:cursor-edge', onCursorEdge);
     };
-  }, [bumpHud, hudVisible, isFullscreen, scheduleHudAutoHide, settingsOpen, startFullscreen]);
+  }, [activeSource?.kind, bumpHud, hudVisible, isFullscreen, scheduleHudAutoHide, settingsOpen, startFullscreen]);
 
   // Direct video states
   const [playing, setPlaying] = useState(false);
@@ -750,43 +777,6 @@ export function VideoPlayerModal({
             </div>
           )}
         </div>
-        {isFullscreen && activeSource?.kind === 'embed' && (
-          <>
-            <button
-              type="button"
-              data-tv-focus="true"
-              className="pp-btn-secondary pp-btn-sm"
-              style={{ height: 32, fontSize: 12 }}
-              onClick={() => seekEmbed(-10)}
-              title="-10s"
-            >
-              -10s
-            </button>
-            <button
-              type="button"
-              data-tv-focus="true"
-              data-tv-autofocus="true"
-              data-tv-key="player-resume-embed"
-              className="pp-btn-primary pp-btn-sm"
-              style={{ height: 32, fontSize: 12 }}
-              onClick={toggleEmbedPlayback}
-              title={lang === 'es' ? 'Pausar o reanudar' : 'Play or pause'}
-            >
-              {playing ? <PauseIcon style={{ width: 13, height: 13 }} /> : <PlayIcon style={{ width: 13, height: 13 }} />}
-              <span>{playing ? (lang === 'es' ? 'Pausar' : 'Pause') : (lang === 'es' ? 'Reproducir' : 'Play')}</span>
-            </button>
-            <button
-              type="button"
-              data-tv-focus="true"
-              className="pp-btn-secondary pp-btn-sm"
-              style={{ height: 32, fontSize: 12 }}
-              onClick={() => seekEmbed(10)}
-              title="+10s"
-            >
-              +10s
-            </button>
-          </>
-        )}
         {sources.length > 0 && (
           <>
             <button
@@ -907,6 +897,7 @@ export function VideoPlayerModal({
               ref={iframeRef}
               key={`${activeSource.url}-${resumeAtSeconds}`}
               tabIndex={-1}
+              referrerPolicy="no-referrer"
               src={(() => {
                 if (resumeAtSeconds <= 5) return activeSource.url;
                 const sep = activeSource.url.includes('?') ? '&' : '?';
@@ -935,10 +926,6 @@ export function VideoPlayerModal({
                 if (startFullscreen) {
                   focusEmbed();
                   setHudVisible(false);
-                  window.setTimeout(() => {
-                    const bridge = (window as unknown as { PlayPlusNative?: { tapCenter?: () => void } }).PlayPlusNative;
-                    bridge?.tapCenter?.();
-                  }, 1100);
                 }
               }}
               onError={handleSourceFailure}
