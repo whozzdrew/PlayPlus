@@ -1,7 +1,7 @@
 import type { MediaDetail, MediaSummary, MediaType, UserPlaybackPreferences } from '@shared/types';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkIcon,
   CheckIcon,
@@ -19,7 +19,7 @@ import {
 import { GuiaTvView } from '@/components/GuiaTvView';
 import { VideoPlayerModal } from '@/components/VideoPlayerModal';
 import { api, getStoredPlaybackPrefs } from '@/lib/api';
-import { backdropUrl, formatRuntime, posterUrl } from '@/lib/media';
+import { formatRuntime, tvBackdropUrl, tvPosterUrl } from '@/lib/media';
 import { useAuth } from '@/state/AuthContext';
 import { entryToSummary, useLibrary } from '@/state/useLibrary';
 import './tv.css';
@@ -35,6 +35,58 @@ const KBD_KEYS = [
   'y', 'z', '1', '2', '3', '4',
   '5', '6', '7', '8', '9', '0',
 ];
+
+const INITIAL_ROW_ITEMS = 10;
+const ROW_STEP = 8;
+const GRID_WINDOW_SIZE = 30;
+const GRID_SHIFT_STEP = 12;
+
+interface TvMediaRowProps {
+  title: string;
+  rowKey: string;
+  items: Array<{ media: MediaSummary; wide?: boolean; progressPct?: number }>;
+  onSelect: (m: MediaSummary) => void;
+}
+
+/** Lazily expands long horizontal rows on D-pad focus so Fire Stick WebView mounts minimal cards initially. */
+function TvMediaRow({ title, rowKey, items, onSelect }: TvMediaRowProps) {
+  const [limit, setLimit] = useState(INITIAL_ROW_ITEMS);
+  const visible = items.length > limit ? items.slice(0, limit) : items;
+
+  return (
+    <section className="tv-row" data-tv-row={rowKey}>
+      <h2 className="tv-row-title">{title}</h2>
+      <div className="tv-row-scroll">
+        {visible.map(({ media: m, wide, progressPct }, idx) => {
+          const src = wide ? tvBackdropUrl(m.backdropPath) ?? tvPosterUrl(m.posterPath) : tvPosterUrl(m.posterPath);
+          return (
+            <button
+              key={`${wide ? 'w' : 'p'}-${m.type}-${m.id}`}
+              type="button"
+              data-tv-focus="true"
+              data-tv-key={`${rowKey}-${m.type}-${m.id}`}
+              className={`tv-card ${wide ? 'is-wide' : ''}`}
+              onFocus={() => {
+                if (idx >= limit - 3 && limit < items.length) {
+                  setLimit((prev) => Math.min(items.length, prev + ROW_STEP));
+                }
+              }}
+              onClick={() => onSelect(m)}
+            >
+              {src && <img src={src} alt={m.title} loading="lazy" decoding="async" />}
+              <div className="tv-card-caption">{m.title}</div>
+              {typeof progressPct === 'number' && progressPct > 0 && (
+                <div className="pp-progress-track">
+                  <div className="pp-progress-fill" style={{ width: `${Math.min(100, Math.max(3, progressPct))}%` }} />
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export function TvApp() {
   const { copy, lang, setLang, region } = useAuth();
@@ -55,6 +107,23 @@ export function TvApp() {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [libraryTab, setLibraryTab] = useState<'watchlist' | 'favorites' | 'history'>('watchlist');
   const [tvPrefs, setTvPrefs] = useState<UserPlaybackPreferences>(() => getStoredPlaybackPrefs());
+  const [gridWindowStart, setGridWindowStart] = useState(0);
+  const lastNavActivityRef = useRef(0);
+
+  // Mark document body as TV mode so global.css disables expensive backdrop-filter blur
+  useEffect(() => {
+    document.body.classList.add('tv-mode');
+    return () => document.body.classList.remove('tv-mode');
+  }, []);
+
+  // Track user navigation activity so the hero never changes slides mid-navigation
+  useEffect(() => {
+    const markActive = () => {
+      lastNavActivityRef.current = Date.now();
+    };
+    window.addEventListener('keydown', markActive, { passive: true });
+    return () => window.removeEventListener('keydown', markActive);
+  }, []);
 
   const updateTvPrefs = (patch: Partial<UserPlaybackPreferences>) => {
     setTvPrefs((prev) => {
@@ -143,15 +212,31 @@ export function TvApp() {
       }),
   });
 
-  // Hero auto-advance
+  // Hero auto-advance (paused while user is navigating or focused below the hero)
   const heroSlides = (homeQuery.data?.featured ?? []).slice(0, 6);
   useEffect(() => {
     if (tab !== 'home' || selectedTitle || playerTarget || heroSlides.length <= 1) return;
-    const t = window.setInterval(() => setHeroIdx((i) => (i + 1) % heroSlides.length), 8500);
+    const t = window.setInterval(() => {
+      if (Date.now() - lastNavActivityRef.current < 10000) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && (active.closest('.tv-row') || active.closest('.tv-rail'))) return;
+      setHeroIdx((i) => (i + 1) % heroSlides.length);
+    }, 8500);
     return () => window.clearInterval(t);
   }, [heroSlides.length, playerTarget, selectedTitle, tab]);
 
+  // Reset catalog window when switching between movies/series tabs
+  useEffect(() => {
+    setGridWindowStart(0);
+  }, [tab]);
+
   const currentHero = heroSlides[heroIdx] ?? heroSlides[0];
+
+  const catalogItems = useMemo(() => {
+    if (tab !== 'movies' && tab !== 'series') return [];
+    const pages = (tab === 'movies' ? moviesQuery.data : seriesQuery.data)?.pages ?? [];
+    return pages.flatMap((p) => p.results);
+  }, [moviesQuery.data, seriesQuery.data, tab]);
 
   const openTitle = (m: MediaSummary) => {
     setSelectedTitle({ type: m.type, id: m.id });
@@ -169,10 +254,10 @@ export function TvApp() {
     });
   };
 
+  const handleCardSelect = (m: MediaSummary) => (m.type === 'movie' ? launchPlay(m) : openTitle(m));
+
   const renderCard = (m: MediaSummary, wide = false, progressPct?: number, rowKey = 'row') => {
-    const src = wide
-      ? backdropUrl(m.backdropPath, 'w780') ?? posterUrl(m.posterPath, 'w342')
-      : posterUrl(m.posterPath, 'w342');
+    const src = wide ? tvBackdropUrl(m.backdropPath) ?? tvPosterUrl(m.posterPath) : tvPosterUrl(m.posterPath);
     return (
       <button
         key={`${wide ? 'w' : 'p'}-${m.type}-${m.id}`}
@@ -180,9 +265,9 @@ export function TvApp() {
         data-tv-focus="true"
         data-tv-key={`${rowKey}-${m.type}-${m.id}`}
         className={`tv-card ${wide ? 'is-wide' : ''}`}
-        onClick={() => (m.type === 'movie' ? launchPlay(m) : openTitle(m))}
+        onClick={() => handleCardSelect(m)}
       >
-        {src && <img src={src} alt={m.title} loading="lazy" />}
+        {src && <img src={src} alt={m.title} loading="lazy" decoding="async" />}
         <div className="tv-card-caption">{m.title}</div>
         {typeof progressPct === 'number' && progressPct > 0 && (
           <div className="pp-progress-track">
@@ -264,7 +349,7 @@ export function TvApp() {
                 {detail.backdropPath && (
                   <div
                     className="tv-hero-bg"
-                    style={{ backgroundImage: `url("${backdropUrl(detail.backdropPath, 'w1280')}")` }}
+                    style={{ backgroundImage: `url("${tvBackdropUrl(detail.backdropPath)}")` }}
                   />
                 )}
                 <div className="tv-hero-scrim" />
@@ -378,11 +463,13 @@ export function TvApp() {
                           {(ep.stillPath || detail.backdropPath || detail.posterPath) && (
                             <img
                               src={
-                                backdropUrl(ep.stillPath ?? detail.backdropPath, 'w780') ??
-                                posterUrl(detail.posterPath, 'w500') ??
+                                tvBackdropUrl(ep.stillPath ?? detail.backdropPath) ??
+                                tvPosterUrl(detail.posterPath) ??
                                 ''
                               }
                               alt={ep.name}
+                              loading="lazy"
+                              decoding="async"
                             />
                           )}
                         </div>
@@ -404,10 +491,12 @@ export function TvApp() {
               )}
 
               {detail.similar.length > 0 && (
-                <section className="tv-row">
-                  <h2 className="tv-row-title">{copy.media.moreLikeThis}</h2>
-                  <div className="tv-row-scroll">{detail.similar.map((m) => renderCard(m, false, undefined, 'similar'))}</div>
-                </section>
+                <TvMediaRow
+                  title={copy.media.moreLikeThis}
+                  rowKey="similar"
+                  items={detail.similar.map((m) => ({ media: m }))}
+                  onSelect={handleCardSelect}
+                />
               )}
             </div>
           )
@@ -421,7 +510,7 @@ export function TvApp() {
                     <motion.div
                       key={`tv-hero-${currentHero.id}`}
                       className="tv-hero-bg"
-                      style={{ backgroundImage: `url("${backdropUrl(currentHero.backdropPath, 'w1280')}")` }}
+                      style={{ backgroundImage: `url("${tvBackdropUrl(currentHero.backdropPath)}")` }}
                       initial={{ opacity: 0, scale: 1.04 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0 }}
@@ -460,66 +549,101 @@ export function TvApp() {
             )}
 
             {continueWatching.length > 0 && (
-              <section className="tv-row">
-                <h2 className="tv-row-title">{copy.rows.continue_watching}</h2>
-                <div className="tv-row-scroll">
-                  {continueWatching.map((p) => {
-                    const pct = p.duration_seconds > 0 ? (p.position_seconds / p.duration_seconds) * 100 : 0;
-                    return renderCard(entryToSummary(p), true, pct, 'continue');
-                  })}
-                </div>
-              </section>
+              <TvMediaRow
+                title={copy.rows.continue_watching}
+                rowKey="continue"
+                items={continueWatching.map((p) => ({
+                  media: entryToSummary(p),
+                  wide: true,
+                  progressPct: p.duration_seconds > 0 ? (p.position_seconds / p.duration_seconds) * 100 : 0,
+                }))}
+                onSelect={handleCardSelect}
+              />
             )}
 
             {(homeQuery.data?.rows ?? []).map((row) => (
-              <section key={row.key} className="tv-row">
-                <h2 className="tv-row-title">{copy.rows[row.key] ?? row.key}</h2>
-                <div className="tv-row-scroll">{row.items.map((m) => renderCard(m, false, undefined, row.key))}</div>
-              </section>
+              <TvMediaRow
+                key={row.key}
+                title={copy.rows[row.key] ?? row.key}
+                rowKey={row.key}
+                items={row.items.map((m) => ({ media: m }))}
+                onSelect={handleCardSelect}
+              />
             ))}
           </div>
         ) : tab === 'movies' || tab === 'series' ? (
-          /* TV Movies / Series Grid */
-          <div style={{ padding: '40px 56px' }}>
-            <h1 style={{ margin: '0 0 22px', fontSize: 32, fontWeight: 800 }}>
-              {tab === 'movies' ? copy.nav.movies : copy.nav.series}
-            </h1>
-            <div className="tv-grid">
-              {((tab === 'movies' ? moviesQuery.data : seriesQuery.data)?.pages.flatMap((p) => p.results) ?? []).map((m, idx) => {
-                const src = posterUrl(m.posterPath, 'w500');
-                return (
-                  <button
-                    key={`${m.type}-${m.id}`}
-                    type="button"
-                    data-tv-focus="true"
-                    data-tv-key={`grid-${m.type}-${m.id}`}
-                    data-tv-autofocus={idx === 0 ? 'true' : undefined}
-                    className="tv-card"
-                    onClick={() => openTitle(m)}
-                  >
-                    {src && <img src={src} alt={m.title} loading="lazy" />}
-                    <div className="tv-card-caption">{m.title}</div>
-                  </button>
-                );
-              })}
-            </div>
-            {(tab === 'movies' ? moviesQuery.hasNextPage : seriesQuery.hasNextPage) && (
-              <div style={{ marginTop: 28, display: 'flex', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  data-tv-focus="true"
-                  data-tv-key="tv-load-more"
-                  className="tv-btn is-primary"
-                  disabled={tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage}
-                  onClick={() => (tab === 'movies' ? moviesQuery.fetchNextPage() : seriesQuery.fetchNextPage())}
-                >
-                  {(tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage)
-                    ? (lang === 'es' ? 'Cargando...' : 'Loading...')
-                    : copy.actions.loadMore}
-                </button>
+          /* TV Movies / Series Grid (windowed to cap DOM nodes on Fire Stick) */
+          (() => {
+            const safeStart = Math.min(gridWindowStart, Math.max(0, catalogItems.length - GRID_WINDOW_SIZE));
+            const windowEnd = Math.min(catalogItems.length, safeStart + GRID_WINDOW_SIZE);
+            const visibleCatalog = catalogItems.slice(safeStart, windowEnd);
+            return (
+              <div style={{ padding: '40px 56px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
+                  <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800 }}>
+                    {tab === 'movies' ? copy.nav.movies : copy.nav.series}
+                  </h1>
+                  {safeStart > 0 && (
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      className="tv-btn"
+                      onClick={() => setGridWindowStart((s) => Math.max(0, s - GRID_SHIFT_STEP))}
+                    >
+                      {lang === 'es' ? '↑ Anteriores' : '↑ Previous'}
+                    </button>
+                  )}
+                </div>
+                <div className="tv-grid">
+                  {visibleCatalog.map((m, idx) => {
+                    const src = tvPosterUrl(m.posterPath);
+                    return (
+                      <button
+                        key={`${m.type}-${m.id}`}
+                        type="button"
+                        data-tv-focus="true"
+                        data-tv-key={`grid-${m.type}-${m.id}`}
+                        data-tv-autofocus={idx === 0 ? 'true' : undefined}
+                        className="tv-card"
+                        onFocus={() => {
+                          if (idx < 6 && safeStart > 0) {
+                            setGridWindowStart((s) => Math.max(0, s - GRID_SHIFT_STEP));
+                          } else if (idx >= visibleCatalog.length - 6 && windowEnd < catalogItems.length) {
+                            setGridWindowStart((s) => Math.min(Math.max(0, catalogItems.length - GRID_WINDOW_SIZE), s + GRID_SHIFT_STEP));
+                          }
+                        }}
+                        onClick={() => openTitle(m)}
+                      >
+                        {src && <img src={src} alt={m.title} loading="lazy" decoding="async" />}
+                        <div className="tv-card-caption">{m.title}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(tab === 'movies' ? moviesQuery.hasNextPage : seriesQuery.hasNextPage) && (
+                  <div style={{ marginTop: 28, display: 'flex', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      data-tv-focus="true"
+                      data-tv-key="tv-load-more"
+                      className="tv-btn is-primary"
+                      disabled={tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage}
+                      onClick={() => {
+                        const q = tab === 'movies' ? moviesQuery : seriesQuery;
+                        q.fetchNextPage().then(() => {
+                          setGridWindowStart((s) => Math.max(s, catalogItems.length - GRID_SHIFT_STEP));
+                        });
+                      }}
+                    >
+                      {(tab === 'movies' ? moviesQuery.isFetchingNextPage : seriesQuery.isFetchingNextPage)
+                        ? (lang === 'es' ? 'Cargando...' : 'Loading...')
+                        : copy.actions.loadMore}
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()
         ) : tab === 'live' ? (
           <GuiaTvView onExit={() => setTab('home')} />
         ) : tab === 'search' ? (

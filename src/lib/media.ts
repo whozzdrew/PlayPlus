@@ -10,6 +10,15 @@ export function backdropUrl(path: string | null | undefined, size: 'w780' | 'w12
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 
+/** TV-optimized TMDB image helpers for Fire Stick / Android TV memory & decode performance */
+export function tvPosterUrl(path: string | null | undefined): string | null {
+  return posterUrl(path, 'w342');
+}
+
+export function tvBackdropUrl(path: string | null | undefined): string | null {
+  return backdropUrl(path, 'w780');
+}
+
 export function profileUrl(path: string | null | undefined): string | null {
   if (!path) return null;
   if (path.startsWith('http')) return path;

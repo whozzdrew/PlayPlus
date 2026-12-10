@@ -17,9 +17,15 @@ const instanceStack: number[] = [];
 let nextInstanceId = 1;
 const isTopInstance = (id: number) => instanceStack[instanceStack.length - 1] === id;
 
-function isVisible(el: HTMLElement): boolean {
-  const rect = el.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0 && window.getComputedStyle(el).visibility !== 'hidden';
+const ROW_CONTAINER_SELECTOR =
+  '.tv-row-scroll, .tv-row, .tv-hero, .tv-rail, .tv-grid, .tv-search-grid, .tv-kbd-grid, .tv-kbd-top, .tv-suggest-list, .pp-player-header, .pp-video-controls, [data-tv-row]';
+
+function isVisible(el: HTMLElement, rect?: DOMRect): boolean {
+  if (!el.isConnected) return false;
+  if (rect) return rect.width > 0 && rect.height > 0;
+  if (el.offsetWidth > 0 || el.offsetHeight > 0) return true;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
 }
 
 /** Topmost active focus scope (player modal, exit popup, etc.). Elements outside it are ignored. */
@@ -29,7 +35,7 @@ function activeRoot(): ParentNode {
 }
 
 function focusables(root: ParentNode = activeRoot()): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter(isVisible);
+  return [...root.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter((el) => isVisible(el));
 }
 
 function isInRoot(el: Element | null, root: ParentNode): el is HTMLElement {
@@ -59,52 +65,76 @@ function preferredTarget(root: ParentNode, routeKey?: string): HTMLElement | nul
       if (remembered && isVisible(remembered)) return remembered;
     }
   }
-  const auto = [...root.querySelectorAll<HTMLElement>('[data-tv-autofocus="true"]')].find(isVisible);
+  const auto = [...root.querySelectorAll<HTMLElement>('[data-tv-autofocus="true"]')].find((el) => isVisible(el));
   if (auto) return auto;
   // Prefer content over the navigation rail
   const all = focusables(root);
   return all.find((el) => !el.closest('.tv-rail')) ?? all[0] ?? null;
 }
 
-function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
-  const all = focusables();
-  if (dir === 'right' && current.closest('.tv-rail')) {
-    const stageCandidates = all.filter((el) => !el.closest('.tv-rail'));
-    if (stageCandidates.length) {
-      const auto = stageCandidates.find((el) => el.getAttribute('data-tv-autofocus') === 'true');
-      return auto ?? stageCandidates[0];
+function collectScopedCandidates(current: HTMLElement, dir: Dir, root: ParentNode): HTMLElement[] | null {
+  // Horizontal movement inside a row/bar/grid: stay within the same container first
+  if (dir === 'left' || dir === 'right') {
+    const row = current.closest<HTMLElement>(ROW_CONTAINER_SELECTOR);
+    if (row && (root === document || (root as HTMLElement).contains(row))) {
+      return [...row.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter((el) => el !== current && isVisible(el));
     }
+    return null;
   }
-  const inRail = Boolean(current.closest('.tv-rail'));
-  const candidates = all.filter((el) => {
-    if (el === current) return false;
-    if (!inRail && (dir === 'up' || dir === 'down') && el.closest('.tv-rail')) return false;
-    return true;
-  });
-  if (!candidates.length) return null;
 
-  const cur = current.getBoundingClientRect();
-
-  // If moving left from .tv-stage and no non-rail element lies to the left, jump straight to the active .tv-rail tab
-  if (dir === 'left' && !inRail) {
-    const stageLeftCandidates = candidates.filter((el) => {
-      if (el.closest('.tv-rail')) return false;
-      const r = el.getBoundingClientRect();
-      return cur.left - r.right >= -cur.width / 2;
-    });
-    if (stageLeftCandidates.length === 0) {
-      const activeRail =
-        all.find((el) => el.closest('.tv-rail') && el.classList.contains('is-active')) ??
-        all.find((el) => el.closest('.tv-rail'));
-      if (activeRail) return activeRail;
+  // Vertical movement inside a TV section (.tv-row or .tv-hero): only measure current + adjacent sibling sections
+  const section = current.closest<HTMLElement>('.tv-row, .tv-hero, [data-tv-row]');
+  if (section && section.parentElement && (root === document || (root as HTMLElement).contains(section))) {
+    const local: HTMLElement[] = [];
+    const addFrom = (node: Element | null) => {
+      if (!node) return;
+      for (const el of node.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)) {
+        if (el !== current && isVisible(el)) local.push(el);
+      }
+    };
+    addFrom(section);
+    let sibling = dir === 'down' ? section.nextElementSibling : section.previousElementSibling;
+    let steps = 0;
+    while (sibling && steps < 2) {
+      addFrom(sibling);
+      sibling = dir === 'down' ? sibling.nextElementSibling : sibling.previousElementSibling;
+      steps += 1;
     }
+    if (local.length > 0) return local;
   }
+
+  // Vertical movement inside the rail stays in the rail
+  const rail = current.closest<HTMLElement>('.tv-rail');
+  if (rail) {
+    return [...rail.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].filter((el) => el !== current && isVisible(el));
+  }
+
+  return null;
+}
+
+function pickBestCandidate(
+  cur: DOMRect,
+  candidates: HTMLElement[],
+  dir: Dir,
+  rectCache: Map<HTMLElement, DOMRect>,
+): HTMLElement | null {
+  const getRect = (el: HTMLElement) => {
+    let r = rectCache.get(el);
+    if (!r) {
+      r = el.getBoundingClientRect();
+      rectCache.set(el, r);
+    }
+    return r;
+  };
 
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
+  const cx = cur.left + cur.width / 2;
+  const cy = cur.top + cur.height / 2;
 
   for (const el of candidates) {
-    const r = el.getBoundingClientRect();
+    const r = getRect(el);
+    if (r.width <= 0 || r.height <= 0) continue;
     let primary: number;
     let overlap: number;
     if (dir === 'right' || dir === 'left') {
@@ -116,8 +146,6 @@ function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
       if (primary < -cur.height / 2) continue;
       overlap = Math.min(cur.right, r.right) - Math.max(cur.left, r.left);
     }
-    const cx = cur.left + cur.width / 2;
-    const cy = cur.top + cur.height / 2;
     const ex = r.left + r.width / 2;
     const ey = r.top + r.height / 2;
     const cross = dir === 'left' || dir === 'right' ? Math.abs(ey - cy) : Math.abs(ex - cx);
@@ -129,6 +157,72 @@ function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
     }
   }
   return best;
+}
+
+function findNextElement(current: HTMLElement, dir: Dir): HTMLElement | null {
+  const root = activeRoot();
+  const inRail = Boolean(current.closest('.tv-rail'));
+
+  if (dir === 'right' && inRail) {
+    const stage = root === document ? document.querySelector<HTMLElement>('.tv-stage') : null;
+    const stageRoot: ParentNode = stage ?? root;
+    const auto = stageRoot.querySelector<HTMLElement>('[data-tv-autofocus="true"]');
+    if (auto && isVisible(auto) && !auto.closest('.tv-rail')) return auto;
+    const first = [...stageRoot.querySelectorAll<HTMLElement>(FOCUS_SELECTOR)].find(
+      (el) => !el.closest('.tv-rail') && isVisible(el),
+    );
+    if (first) return first;
+  }
+
+  const cur = current.getBoundingClientRect();
+  const rectCache = new Map<HTMLElement, DOMRect>();
+
+  // Fast path: only measure elements in the current row / adjacent sibling rows
+  const scoped = collectScopedCandidates(current, dir, root);
+  if (scoped && scoped.length > 0) {
+    const localBest = pickBestCandidate(cur, scoped, dir, rectCache);
+    if (localBest) return localBest;
+  }
+
+  // If moving left from .tv-stage and no local element lies to the left, jump straight to the active .tv-rail tab
+  if (dir === 'left' && !inRail && root === document) {
+    const rail = document.querySelector<HTMLElement>('.tv-rail');
+    if (rail && !current.closest('.tv-search-results-pane')) {
+      const activeRail =
+        rail.querySelector<HTMLElement>(`${FOCUS_SELECTOR}.is-active`) ??
+        rail.querySelector<HTMLElement>(FOCUS_SELECTOR);
+      if (activeRail && isVisible(activeRail)) return activeRail;
+    }
+  }
+
+  // Fallback: scan remaining candidates in activeRoot using the shared rectCache
+  const all = focusables(root);
+  const candidates = all.filter((el) => {
+    if (el === current) return false;
+    if (!inRail && (dir === 'up' || dir === 'down') && el.closest('.tv-rail')) return false;
+    return true;
+  });
+  if (!candidates.length) return null;
+
+  if (dir === 'left' && !inRail) {
+    const stageLeftCandidates = candidates.filter((el) => {
+      if (el.closest('.tv-rail')) return false;
+      let r = rectCache.get(el);
+      if (!r) {
+        r = el.getBoundingClientRect();
+        rectCache.set(el, r);
+      }
+      return cur.left - r.right >= -cur.width / 2;
+    });
+    if (stageLeftCandidates.length === 0) {
+      const activeRail =
+        all.find((el) => el.closest('.tv-rail') && el.classList.contains('is-active')) ??
+        all.find((el) => el.closest('.tv-rail'));
+      if (activeRail) return activeRail;
+    }
+  }
+
+  return pickBestCandidate(cur, candidates, dir, rectCache);
 }
 
 function moveFocus(dir: Dir, routeKey?: string) {
@@ -179,10 +273,18 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
     return () => document.removeEventListener('focusin', onFocusIn);
   }, [instanceId, routeKey]);
 
-  // Autofocus on screen change; keep retrying while content loads, and recover lost focus or scope changes
+  // Autofocus on screen change; stop interval as soon as focus is achieved, and observe only the screen root
   useEffect(() => {
     let settled = false;
     let lastRoot: ParentNode = activeRoot();
+    let interval: number | null = null;
+
+    const stopInterval = () => {
+      if (interval !== null) {
+        window.clearInterval(interval);
+        interval = null;
+      }
+    };
 
     const tryFocus = (force: boolean) => {
       if (!isTopInstance(instanceId)) return;
@@ -192,23 +294,39 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
       const lost = !isInRoot(active, root) || !isVisible(active as HTMLElement);
       const onRail = active instanceof HTMLElement && Boolean(active.closest('.tv-rail'));
       if (!force && !lost) return;
-      if (force && !lost && !onRail && settled) return;
+      if (force && !lost && !onRail) {
+        settled = true;
+        stopInterval();
+        return;
+      }
       const target = preferredTarget(root, routeKey);
       if (target && (lost || (force && !settled && onRail && !target.closest('.tv-rail')))) {
-        focusEl(target);
-        if (!target.closest('.tv-rail')) settled = true;
+        if (focusEl(target) && !target.closest('.tv-rail')) {
+          settled = true;
+          stopInterval();
+        }
       }
     };
 
-    // Retry while the screen's data loads
-    const started = Date.now();
-    const interval = window.setInterval(() => {
-      tryFocus(true);
-      if (settled || Date.now() - started > 8000) window.clearInterval(interval);
-    }, 120);
     tryFocus(true);
 
-    // Recover whenever the focused element is removed OR a modal scope ([data-tv-scope="true"]) opens/closes
+    // Retry briefly while the screen's async data loads; stops immediately once focus lands
+    if (!settled) {
+      const started = Date.now();
+      interval = window.setInterval(() => {
+        tryFocus(true);
+        if (settled || Date.now() - started > 8000) stopInterval();
+      }, 120);
+    }
+
+    // Observe only the current screen root (not document.body) to avoid unnecessary Fire Stick WebView overhead
+    const observeTarget: Node =
+      (lastRoot !== document ? (lastRoot as Node) : null) ??
+      document.querySelector('.tv-root') ??
+      document.getElementById('root') ??
+      document.body;
+
+    let rafPending = false;
     const observer = new MutationObserver(() => {
       const currentRoot = activeRoot();
       const scopeChanged = currentRoot !== lastRoot;
@@ -216,13 +334,19 @@ export function useDpadNavigation(onBack?: () => void, routeKey?: string) {
       const active = document.activeElement;
       if (active?.tagName === 'IFRAME' && !scopeChanged) return;
       if (scopeChanged || !active || active === document.body || !active.isConnected || !isInRoot(active, currentRoot)) {
-        window.requestAnimationFrame(() => tryFocus(false));
+        if (!rafPending) {
+          rafPending = true;
+          window.requestAnimationFrame(() => {
+            rafPending = false;
+            tryFocus(false);
+          });
+        }
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(observeTarget, { childList: true, subtree: true });
 
     return () => {
-      window.clearInterval(interval);
+      stopInterval();
       observer.disconnect();
     };
   }, [instanceId, routeKey]);
